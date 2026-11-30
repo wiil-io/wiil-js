@@ -39,7 +39,6 @@ import { WiilClient } from 'wiil-js';
 const client = new WiilClient({ apiKey: process.env.WIIL_API_KEY! });
 
 const service = await client.businessServices.create({
-  organizationId: 'org_123',
   name: 'Professional Haircut',
   description: 'Premium haircut service with styling',
   duration: 45,
@@ -140,7 +139,6 @@ console.log(`Appointment Status: ${confirmed.status}`);
 
 ```typescript
 const service = await client.businessServices.create({
-  organizationId: 'org_123',
   name: 'Massage Therapy',
   description: '60-minute therapeutic massage',
   duration: 60,
@@ -203,7 +201,6 @@ console.log('Service deleted successfully');
 ```typescript
 const result = await client.businessServices.createBatch([
   {
-    organizationId: 'org_123',
     name: 'Quick Consultation',
     description: '30-minute consultation',
     duration: 30,
@@ -217,7 +214,6 @@ const result = await client.businessServices.createBatch([
     noShowFeePercent: 100,
   },
   {
-    organizationId: 'org_123',
     name: 'Standard Session',
     description: '60-minute session',
     duration: 60,
@@ -231,7 +227,6 @@ const result = await client.businessServices.createBatch([
     noShowFeePercent: 100,
   },
   {
-    organizationId: 'org_123',
     name: 'Extended Session',
     description: '90-minute session',
     duration: 90,
@@ -262,7 +257,6 @@ Organize your services into categories for better management and customer naviga
 
 ```typescript
 const category = await client.serviceCategories.create({
-  organizationId: 'org_123',
   name: 'Hair Services',
   description: 'All hair-related services',
   displayOrder: 1,
@@ -316,14 +310,12 @@ console.log('Category deleted successfully');
 ```typescript
 const result = await client.serviceCategories.createBatch([
   {
-    organizationId: 'org_123',
     name: 'Spa Treatments',
     description: 'Relaxing spa services',
     displayOrder: 10,
     isActive: true,
   },
   {
-    organizationId: 'org_123',
     name: 'Consultations',
     description: 'Professional consultations',
     displayOrder: 11,
@@ -348,6 +340,11 @@ const person = await client.servicePersons.create({
   description: 'Senior hair stylist with 10 years experience',
   locationId: 'loc_123',
   commissionPercent: 35,
+  // Working hours in the booking location's timezone, keyed by day (0=Sunday ... 6=Saturday)
+  workingHours: {
+    '1': { isOpen: true, startTime: '09:00', endTime: '17:00', breakTimes: [{ start: '12:00', end: '13:00' }] },
+    '2': { isOpen: true, startTime: '09:00', endTime: '17:00' },
+  },
   bookableOnline: true,
   bookableByStaff: true,
   isActive: true,
@@ -355,6 +352,8 @@ const person = await client.servicePersons.create({
 
 console.log(`Person Created: ${person.name}`);
 ```
+
+Omitting `workingHours` (or setting it to `null`) adds no working-hours restriction. An update replaces the complete schedule.
 
 ### Get a Service Person
 
@@ -374,6 +373,17 @@ console.log(`Staff at location: ${result.data.length}`);
 result.data.forEach(person => {
   console.log(`- ${person.name}`);
 });
+```
+
+### Find a Service Person by Account
+
+Look up the staff profile linked to a user account. The method returns `null` when the account has no service-person profile.
+
+```typescript
+const person = await client.servicePersons.getByAccount('account_123');
+if (person) {
+  console.log(`Staff profile: ${person.name}`);
+}
 ```
 
 ### Update a Service Person
@@ -624,31 +634,19 @@ const result = await client.serviceAppointments.getByService('service_123', {
 console.log(`Service has ${result.data.length} bookings`);
 ```
 
-### Get Appointments by Provider
+### Update an Appointment
 
 ```typescript
-const result = await client.serviceAppointments.getByProvider('person_123', {
-  page: 1,
-  pageSize: 20,
+const updated = await client.serviceAppointments.update({
+  id: 'appointment_123',
+  customerName: 'Jane Smith',
+  duration: 45,
 });
 
-console.log(`Provider has ${result.data.length} appointments`);
+console.log(`Updated duration: ${updated.duration} minutes`);
 ```
 
-### Get Appointments by Date Range
-
-```typescript
-// API expects UTC seconds
-const startDate = Math.floor(Date.now() / 1000);
-const endDate = startDate + (7 * 24 * 60 * 60); // Next 7 days
-
-const result = await client.serviceAppointments.getByDateRange(startDate, endDate, {
-  page: 1,
-  pageSize: 50,
-});
-
-console.log(`${result.data.length} appointments in the next week`);
-```
+> `paymentLinkRequested` can only be set when the appointment is created; it is not accepted on update.
 
 ### Delete an Appointment
 
@@ -701,6 +699,8 @@ const noShow = await client.serviceAppointments.updateStatus(
 
 ### Cancel an Appointment
 
+A non-empty `cancelReason` is required.
+
 ```typescript
 const cancelled = await client.serviceAppointments.cancel(
   'appointment_123',
@@ -729,20 +729,7 @@ const rescheduled = await client.serviceAppointments.reschedule(
 console.log(`Rescheduled to: ${new Date(rescheduled.startTime * 1000).toLocaleString()}`);
 ```
 
-### Reschedule with Different Service
-
-```typescript
-const rescheduled = await client.serviceAppointments.reschedule(
-  'appointment_123',
-  {
-    startTime: newStartTime,
-    endTime: newEndTime,
-    businessServiceId: 'service_456',
-  }
-);
-
-console.log(`New Service: ${rescheduled.businessServiceId}`);
-```
+Reschedule accepts only `startTime` and an optional `endTime` (Unix seconds); it does not change the booked service.
 
 ---
 
@@ -770,7 +757,6 @@ async function setupSalonBooking() {
   // 2. Create service category
   console.log('\nCreating service category...');
   const category = await client.serviceCategories.create({
-    organizationId: 'org_salon',
     name: 'Hair Services',
     description: 'All hair-related services',
     displayOrder: 1,
@@ -781,7 +767,6 @@ async function setupSalonBooking() {
   // 3. Create services
   console.log('\nCreating services...');
   const haircut = await client.businessServices.create({
-    organizationId: 'org_salon',
     name: 'Haircut & Style',
     description: 'Professional haircut with styling',
     duration: 60,
@@ -918,7 +903,6 @@ const appointment = await client.serviceAppointments.create({
 ```typescript
 // Include all required fields with appropriate values
 const service = await client.businessServices.create({
-  organizationId: 'org_123',
   name: 'Deep Tissue Massage',
   description: '90-minute deep tissue therapeutic massage',
   duration: 90,
@@ -951,6 +935,8 @@ await client.serviceAppointments.updateStatus(apt.id, AppointmentStatus.COMPLETE
 ### 4. Error Handling
 
 ```typescript
+import { WiilAPIError, WiilValidationError } from 'wiil-js';
+
 try {
   const appointment = await client.serviceAppointments.create({
     businessServiceId: 'service_123',
@@ -962,11 +948,14 @@ try {
     depositPaid: 0,
   });
 } catch (error) {
-  if (error.status === 404) {
+  if (error instanceof WiilValidationError) {
+    // Thrown by the SDK before the request is sent
+    console.error('Invalid appointment data:', error.details);
+  } else if (error instanceof WiilAPIError && error.statusCode === 404) {
     console.error('Service or customer not found');
-  } else if (error.status === 409) {
+  } else if (error instanceof WiilAPIError && error.statusCode === 409) {
     console.error('Time slot conflict - slot already booked');
-  } else {
+  } else if (error instanceof Error) {
     console.error('Failed to create appointment:', error.message);
   }
 }

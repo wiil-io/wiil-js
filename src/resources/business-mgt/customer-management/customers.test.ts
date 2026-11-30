@@ -6,6 +6,7 @@ import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import nock from 'nock';
 import { WiilClient } from '../../../client/WiilClient';
 import { Customer, PaginatedResultType, PreferredContactMethod, BestTimeToCall } from 'wiil-core-js';
+import { CreateCustomerSchema } from 'wiil-core-js';
 import { WiilAPIError } from '../../../errors/WiilError';
 
 const BASE_URL = 'https://api.wiil.io/v1';
@@ -87,7 +88,7 @@ describe('CustomersResource', () => {
       };
 
       nock(BASE_URL)
-        .post('/customers', input)
+        .post('/customers', CreateCustomerSchema.parse(input))
         .matchHeader('X-Wiil-Api-Key', API_KEY)
         .reply(200, {
           success: true,

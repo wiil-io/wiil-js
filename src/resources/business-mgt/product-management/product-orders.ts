@@ -9,9 +9,11 @@ import {
   CreateProductOrderSchema,
   UpdateProductOrder,
   UpdateProductOrderSchema,
+  UpdateProductOrderStatus,
+  UpdateProductOrderStatusSchema,
+  OrderStatus,
   PaginatedResultType,
   PaginationRequest,
-  UpdateProductOrderStatus,
 } from 'wiil-core-js';
 import { HttpClient } from '../../../client/HttpClient';
 
@@ -52,6 +54,23 @@ export class ProductOrdersResource {
     return this.http.get<PaginatedResultType<ProductOrder>>(path);
   }
 
+  /**
+   * Retrieves product orders with the given status.
+   */
+  public async getByStatus(
+    status: OrderStatus,
+    params?: Partial<PaginationRequest>
+  ): Promise<PaginatedResultType<ProductOrder>> {
+    const queryParams = new URLSearchParams();
+
+    if (params?.page) queryParams.append('page', params.page.toString());
+    if (params?.pageSize) queryParams.append('pageSize', params.pageSize.toString());
+
+    const path = `${this.resource_path}/by-status/${status}${queryParams.toString() ? `?${queryParams.toString()}` : ''}`;
+
+    return this.http.get<PaginatedResultType<ProductOrder>>(path);
+  }
+
   public async update(data: UpdateProductOrder): Promise<ProductOrder> {
     return this.http.patch<UpdateProductOrder, ProductOrder>(
       this.resource_path,
@@ -60,10 +79,16 @@ export class ProductOrdersResource {
     );
   }
 
-  public async updateStatus(id: string, data: UpdateProductOrderStatus): Promise<ProductOrder> {
-    return this.http.patch<{ status: string }, ProductOrder>(
-      `${this.resource_path}/${id}/status`,
-      data
+  /**
+   * Transitions a product order to a new status.
+   *
+   * @param data - Status update; `data.id` identifies the order
+   */
+  public async updateStatus(data: UpdateProductOrderStatus): Promise<ProductOrder> {
+    return this.http.patch<UpdateProductOrderStatus, ProductOrder>(
+      `${this.resource_path}/${data.id}/status`,
+      data,
+      UpdateProductOrderStatusSchema
     );
   }
 

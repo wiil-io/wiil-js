@@ -28,29 +28,38 @@ import { HttpClient } from '../../client/HttpClient';
  * const client = new WiilClient({ apiKey: 'your-api-key' });
  *
  * // Create a new instruction configuration
- * const instruction = await client.instructions.create({
- *   name: 'Customer Support Instructions',
- *   systemPrompt: 'You are a helpful customer support agent...',
- *   knowledgeSourceIds: ['ks_123', 'ks_456']
+ * const instruction = await client.instructionConfigs.create({
+ *   instructionName: 'customer-support-agent',
+ *   role: 'Customer Support Specialist',
+ *   instructions: 'You are a helpful customer support agent...',
+ *   guardrails: 'Never share sensitive customer data.',
+ *   supportedServices: [BusinessSupportServices.APPOINTMENT_MANAGEMENT],
+ *   knowledgeSourceIds: ['ks_123', 'ks_456'],
+ *   isTemplate: false,
+ *   isPrimary: false
  * });
  *
  * // Get an instruction configuration by ID
- * const inst = await client.instructions.get('inst_123');
+ * const inst = await client.instructionConfigs.get('inst_123');
  *
  * // Update an instruction configuration
- * const updated = await client.instructions.update({
+ * const updated = await client.instructionConfigs.update({
  *   id: 'inst_123',
- *   systemPrompt: 'Updated prompt...'
+ *   instructions: 'Updated instructions...'
  * });
  *
+ * // Attach and detach knowledge sources
+ * await client.instructionConfigs.addKnowledgeSources('inst_123', ['ks_789']);
+ * await client.instructionConfigs.removeKnowledgeSources('inst_123', ['ks_456']);
+ *
  * // List all instruction configurations
- * const instructions = await client.instructions.list({
+ * const instructions = await client.instructionConfigs.list({
  *   page: 1,
  *   pageSize: 20
  * });
  *
  * // Delete an instruction configuration
- * await client.instructions.delete('inst_123');
+ * await client.instructionConfigs.delete('inst_123');
  * ```
  */
 export class InstructionConfigurationsResource {
@@ -153,9 +162,61 @@ export class InstructionConfigurationsResource {
   }
 
   /**
-   * Retrieves the list of supported instruction templates.
+   * Attaches knowledge sources to an instruction configuration.
    *
-   * @returns Promise resolving to array of supported instruction template configurations
+   * @param id - Instruction configuration ID
+   * @param knowledgeSourceIds - IDs of the knowledge sources to attach
+   * @returns Promise resolving to the updated instruction configuration
+   *
+   * @throws {@link WiilAPIError} - When the instruction configuration is not found or API returns an error
+   * @throws {@link WiilNetworkError} - When network communication fails
+   *
+   * @example
+   * ```typescript
+   * const updated = await client.instructionConfigs.addKnowledgeSources('inst_123', ['ks_789']);
+   * console.log(updated.knowledgeSourceIds);
+   * ```
+   */
+  public async addKnowledgeSources(
+    id: string,
+    knowledgeSourceIds: string[]
+  ): Promise<InstructionConfiguration> {
+    return this.http.post<{ knowledgeSourceIds: string[] }, InstructionConfiguration>(
+      `${this.resource_path}/${id}/knowledge-sources`,
+      { knowledgeSourceIds }
+    );
+  }
+
+  /**
+   * Detaches knowledge sources from an instruction configuration.
+   *
+   * @param id - Instruction configuration ID
+   * @param knowledgeSourceIds - IDs of the knowledge sources to detach
+   * @returns Promise resolving to the updated instruction configuration
+   *
+   * @throws {@link WiilAPIError} - When the instruction configuration is not found or API returns an error
+   * @throws {@link WiilNetworkError} - When network communication fails
+   *
+   * @example
+   * ```typescript
+   * const updated = await client.instructionConfigs.removeKnowledgeSources('inst_123', ['ks_456']);
+   * console.log(updated.knowledgeSourceIds);
+   * ```
+   */
+  public async removeKnowledgeSources(
+    id: string,
+    knowledgeSourceIds: string[]
+  ): Promise<InstructionConfiguration> {
+    return this.http.delete<InstructionConfiguration>(
+      `${this.resource_path}/${id}/knowledge-sources`,
+      { data: { knowledgeSourceIds } }
+    );
+  }
+
+  /**
+   * Retrieves the supported instruction templates.
+   *
+   * @returns Promise resolving to paginated list of supported instruction template configurations
    *
    * @throws {@link WiilAPIError} - When the API returns an error
    * @throws {@link WiilNetworkError} - When network communication fails
@@ -163,13 +224,15 @@ export class InstructionConfigurationsResource {
    * @example
    * ```typescript
    * const templates = await client.instructionConfigs.getSupportedTemplates();
-   * console.log(`Found ${templates.length} supported templates`);
-   * templates.forEach(template => {
-   *   console.log(`- ${template.name} (${template.id})`);
+   * console.log(`Found ${templates.meta.totalCount} supported templates`);
+   * templates.data.forEach(template => {
+   *   console.log(`- ${template.instructionName} (${template.id})`);
    * });
    * ```
    */
-  public async getSupportedTemplates(): Promise<InstructionConfiguration[]> {
-    return this.http.get<InstructionConfiguration[]>(`${this.resource_path}/supported-templates`);
+  public async getSupportedTemplates(): Promise<PaginatedResultType<InstructionConfiguration>> {
+    return this.http.get<PaginatedResultType<InstructionConfiguration>>(
+      `${this.resource_path}/supported-templates`
+    );
   }
 }

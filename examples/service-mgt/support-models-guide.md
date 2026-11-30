@@ -11,8 +11,11 @@ const client = new WiilClient({
   apiKey: 'your-api-key',
 });
 
-// Get the default multi-mode model for agent configurations
+// Get the default multi-mode model for agent configurations (null if none is configured)
 const model = await client.supportModels.getDefaultMultiMode();
+if (!model) {
+  throw new Error('No default multi-mode model available');
+}
 
 console.log('Model ID:', model.modelId);
 console.log('Name:', model.name);
@@ -24,8 +27,8 @@ console.log('Proprietor:', model.proprietor);
 The Support Model Registry is a **read-only resource** that provides:
 
 - **Centralized Catalog**: All supported LLM models with their capabilities
-- **Model Types**: TEXT, VOICE (TTS), STT, MULTI_MODE, etc.
-- **Provider Info**: OpenAI, Anthropic, Google, ElevenLabs, Deepgram, Cartesia
+- **Model Types** (`LLMType`): `'sts'`, `'tts'`, `'stt'`, `'transcribe'`, `'text'` and `'multi_mode'`
+- **Provider Info**: OpenAI, Anthropic, Google, Groq, xAI, Deepgram, ElevenLabs, DeepSeek, Cartesia, Microsoft, Soniox, Qwen and custom models
 - **Used By**: Agent Configurations reference models via `modelId`
 
 **Key Distinction:**
@@ -33,6 +36,8 @@ The Support Model Registry is a **read-only resource** that provides:
 - `provider_model_id`: Original ID from the provider's system (e.g., 'gpt-4-1106-preview')
 
 ## Enums
+
+Import enums from `wiil-core-js`.
 
 ### SupportedProprietor
 
@@ -42,9 +47,15 @@ enum SupportedProprietor {
   GOOGLE = 'Google',
   ANTHROPIC = 'Anthropic',
   GROQ = 'Groq',
+  XAI = 'xAI',
   DEEPGRAM = 'Deepgram',
   ELEVENLABS = 'ElevenLabs',
-  CARTESIA = 'Cartesia'
+  DEEPSEEK = 'DeepSeek',
+  CARTESIA = 'Cartesia',
+  MICROSOFT = 'Microsoft',
+  SONIOX = 'Soniox',
+  QWEN = 'Qwen',
+  CUSTOM_MODEL = 'Custom Model'
 }
 ```
 
@@ -71,19 +82,20 @@ enum LLMType {
 | provider_model_id | string | Original provider model ID |
 | description | string | Model capabilities and use cases |
 | type | LLMType | Model functionality type |
-| discontinued | boolean | Whether model is discontinued |
-| supportedVoices | Voice[] | Available voices (for TTS models) |
-| supportLanguages | Language[] | Supported languages |
+| discontinued | boolean | Whether model is discontinued (default: false) |
+| supportedVoices | Voice[] \| null (optional) | Available voices (for TTS models) |
+| supportLanguages | Language[] \| null (optional) | Supported languages |
 
 ## Operations
 
 ### List All Models
 
 ```typescript
+// Paginated result: { data, meta }
 const models = await client.supportModels.list();
 
-console.log('Available models:', models.length);
-models.forEach(model => {
+console.log('Available models:', models.meta.totalCount);
+models.data.forEach(model => {
   console.log(`- ${model.name} (${model.proprietor}) - ${model.type}`);
 });
 ```
@@ -130,30 +142,29 @@ console.log('Default transcription:', transcribe?.name);
 // Default Batch processing model
 const batch = await client.supportModels.getDefaultBatch();
 console.log('Default batch:', batch?.name);
-
-// Default Translation STT model
-const translationStt = await client.supportModels.getDefaultTranslationSTT();
-console.log('Default translation STT:', translationStt?.name);
-
-// Default Translation TTS model
-const translationTts = await client.supportModels.getDefaultTranslationTTS();
-console.log('Default translation TTS:', translationTts?.name);
 ```
+
+Each default method returns `WiilSupportModel | null`.
 
 ### Lookup Models
 
 Find models by type and proprietor or by provider model ID:
 
 ```typescript
-// Get model by type and proprietor
-const textModel = await client.supportModels.getByTypeAndProprietor('TEXT', 'OpenAI');
+import { LLMType, SupportedProprietor } from 'wiil-core-js';
+
+// Get model by type and proprietor (LLMType.TEXT_PROCESSING is 'text')
+const textModel = await client.supportModels.getByTypeAndProprietor(
+  LLMType.TEXT_PROCESSING,
+  SupportedProprietor.OPENAI
+);
 if (textModel) {
   console.log('Found:', textModel.name);
 }
 
 // Get model by proprietor and provider model ID
 const specificModel = await client.supportModels.getByProprietorAndProviderModelId(
-  'Google',
+  SupportedProprietor.GOOGLE,
   'gemini-2.0-flash-exp'
 );
 if (specificModel) {
@@ -187,7 +198,8 @@ console.log('TTS supported:', ttsSupported);
 Full workflow demonstrating support models usage:
 
 ```typescript
-import { WiilClient, LLMType, SupportedProprietor, BusinessSupportServices } from 'wiil-js';
+import { WiilClient } from 'wiil-js';
+import { BusinessSupportServices } from 'wiil-core-js';
 
 const client = new WiilClient({
   apiKey: process.env.WIIL_API_KEY!,
@@ -196,10 +208,10 @@ const client = new WiilClient({
 async function exploreSupportModels() {
   // 1. List all available models
   const allModels = await client.supportModels.list();
-  console.log('Total models in registry:', allModels.length);
+  console.log('Total models in registry:', allModels.meta.totalCount);
 
   // 2. Group models by type
-  const modelsByType = allModels.reduce((acc, model) => {
+  const modelsByType = allModels.data.reduce((acc, model) => {
     acc[model.type] = (acc[model.type] || 0) + 1;
     return acc;
   }, {} as Record<string, number>);
@@ -291,10 +303,10 @@ Verify the model ID is correct by listing all available models:
 
 ```typescript
 const models = await client.supportModels.list();
-const model = models.find(m => m.modelId === 'your-model-id');
+const model = models.data.find(m => m.modelId === 'your-model-id');
 if (!model) {
   console.log('Available models:');
-  models.forEach(m => console.log(`  ${m.modelId}: ${m.name}`));
+  models.data.forEach(m => console.log(`  ${m.modelId}: ${m.name}`));
 }
 ```
 
@@ -302,22 +314,23 @@ if (!model) {
 
 **Error:**
 ```
-TypeError: Cannot read property 'modelId' of null
+TypeError: Cannot read properties of null (reading 'modelId')
 ```
 
 **Solution:**
 Always check if the default model exists:
 
 ```typescript
-const model = await client.supportModels.getDefaultMultiMode();
+import { LLMType, WiilSupportModel } from 'wiil-core-js';
+
+let model: WiilSupportModel | null = await client.supportModels.getDefaultMultiMode();
 if (!model) {
-  // Fall back to listing and selecting first available
+  // Fall back to the first active multi-mode model in the registry
   const models = await client.supportModels.list();
-  if (models.length > 0) {
-    model = models[0];
-  } else {
-    throw new Error('No models available in registry');
-  }
+  model = models.data.find(m => m.type === LLMType.MULTI_MODE && !m.discontinued) ?? null;
+}
+if (!model) {
+  throw new Error('No models available in registry');
 }
 ```
 
@@ -330,7 +343,7 @@ Check the discontinued flag and use an active model:
 
 ```typescript
 const models = await client.supportModels.list();
-const activeModels = models.filter(m => !m.discontinued);
+const activeModels = models.data.filter(m => !m.discontinued);
 
 console.log('Active models:', activeModels.length);
 activeModels.forEach(m => {

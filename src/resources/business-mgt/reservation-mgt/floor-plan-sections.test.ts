@@ -6,7 +6,7 @@ import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import nock from 'nock';
 import { WiilClient } from '../../../client/WiilClient';
 import { Section, TablePlacement, PaginatedResultType, TableShape } from 'wiil-core-js';
-import { WiilAPIError } from '../../../errors/WiilError';
+import { WiilAPIError, WiilValidationError } from '../../../errors/WiilError';
 
 const BASE_URL = 'https://api.wiil.io/v1';
 const API_KEY = 'test-api-key';
@@ -285,65 +285,6 @@ describe('FloorPlanSectionsResource', () => {
     });
   });
 
-  describe('getByLocation', () => {
-    it('should retrieve sections by location ID', async () => {
-      const mockSections: Section[] = [
-        {
-          id: 'sec_1',
-          locationId: 'loc_123',
-          floorPlanId: 'fp_1',
-          name: 'Main Section',
-          capacity: 30,
-          color: '#3B82F6',
-          isActive: true,
-          sortOrder: 1,
-          tables: [],
-          createdAt: Date.now(),
-          updatedAt: Date.now(),
-        },
-        {
-          id: 'sec_2',
-          locationId: 'loc_123',
-          floorPlanId: 'fp_2',
-          name: 'Patio Section',
-          capacity: 20,
-          color: '#F59E0B',
-          isActive: true,
-          sortOrder: 1,
-          tables: [],
-          createdAt: Date.now(),
-          updatedAt: Date.now(),
-        },
-      ];
-
-      const mockResponse: PaginatedResultType<Section> = {
-        data: mockSections,
-        meta: {
-          page: 1,
-          pageSize: 20,
-          totalCount: 2,
-          totalPages: 1,
-          hasNextPage: false,
-          hasPreviousPage: false,
-        },
-      };
-
-      nock(BASE_URL)
-        .get('/floor-plan-sections/by-location/loc_123')
-        .matchHeader('X-Wiil-Api-Key', API_KEY)
-        .reply(200, {
-          success: true,
-          data: mockResponse,
-          metadata: { timestamp: Date.now(), version: 'v1' },
-        });
-
-      const result = await client.floorPlanSections.getByLocation('loc_123');
-
-      expect(result.data).toHaveLength(2);
-      expect(result.data.every(s => s.locationId === 'loc_123')).toBe(true);
-    });
-  });
-
   describe('update', () => {
     it('should update a section', async () => {
       const updateData = {
@@ -368,7 +309,7 @@ describe('FloorPlanSectionsResource', () => {
       };
 
       nock(BASE_URL)
-        .patch('/floor-plan-sections', updateData)
+        .patch('/floor-plan-sections/sec_123', updateData)
         .matchHeader('X-Wiil-Api-Key', API_KEY)
         .reply(200, {
           success: true,
@@ -404,7 +345,7 @@ describe('FloorPlanSectionsResource', () => {
       };
 
       nock(BASE_URL)
-        .patch('/floor-plan-sections', updateData)
+        .patch('/floor-plan-sections/sec_123', updateData)
         .matchHeader('X-Wiil-Api-Key', API_KEY)
         .reply(200, {
           success: true,
@@ -415,6 +356,93 @@ describe('FloorPlanSectionsResource', () => {
       const result = await client.floorPlanSections.update(updateData);
 
       expect(result.isActive).toBe(false);
+    });
+
+    it('should replace the table placements carried by a section', async () => {
+      const tables: TablePlacement[] = [
+        {
+          id: 'tp_1',
+          tableResourceId: 'table_res_1',
+          floorPlanSectionId: 'sec_123',
+          number: 'T1',
+          x: 100,
+          y: 200,
+          width: 80,
+          height: 80,
+          shape: TableShape.ROUND,
+          minParty: 2,
+          maxParty: 4,
+          combinableWith: ['tp_2'],
+        },
+        {
+          id: 'tp_2',
+          tableResourceId: 'table_res_2',
+          floorPlanSectionId: 'sec_123',
+          number: 'B1',
+          x: 200,
+          y: 200,
+          width: 120,
+          height: 80,
+          shape: TableShape.BOOTH,
+          rotation: 90,
+          minParty: 4,
+          maxParty: 6,
+          combinableWith: ['tp_1'],
+        },
+      ];
+      const updateData = { id: 'sec_123', capacity: 10, tables };
+
+      const mockResponse: Section = {
+        id: 'sec_123',
+        locationId: 'loc_123',
+        floorPlanId: 'fp_123',
+        name: 'Main Dining',
+        capacity: 10,
+        color: '#3B82F6',
+        isActive: true,
+        sortOrder: 1,
+        tables,
+        createdAt: Date.now(),
+        updatedAt: Date.now(),
+      };
+
+      nock(BASE_URL)
+        .patch('/floor-plan-sections/sec_123', updateData)
+        .matchHeader('X-Wiil-Api-Key', API_KEY)
+        .reply(200, {
+          success: true,
+          data: mockResponse,
+          metadata: { timestamp: Date.now(), version: 'v1' },
+        });
+
+      const result = await client.floorPlanSections.update(updateData);
+
+      expect(result.tables).toHaveLength(2);
+      expect(result.tables[1].shape).toBe(TableShape.BOOTH);
+    });
+
+    it('should reject a table placement combinable with itself', async () => {
+      const updateData = {
+        id: 'sec_123',
+        tables: [
+          {
+            id: 'tp_1',
+            tableResourceId: 'table_res_1',
+            floorPlanSectionId: 'sec_123',
+            number: 'T1',
+            x: 0,
+            y: 0,
+            width: 80,
+            height: 80,
+            shape: TableShape.ROUND,
+            minParty: 2,
+            maxParty: 4,
+            combinableWith: ['tp_1'],
+          },
+        ],
+      };
+
+      await expect(client.floorPlanSections.update(updateData)).rejects.toThrow(WiilValidationError);
     });
   });
 
@@ -537,276 +565,6 @@ describe('FloorPlanSectionsResource', () => {
       expect(result.meta.page).toBe(3);
       expect(result.meta.pageSize).toBe(15);
       expect(result.meta.hasPreviousPage).toBe(true);
-    });
-  });
-
-  // Table Placement Methods
-
-  describe('addTablePlacement', () => {
-    it('should add a table placement to a section', async () => {
-      const input = {
-        tableResourceId: 'table_res_456',
-        floorPlanSectionId: 'sec_123',
-        number: 'T5',
-        x: 200,
-        y: 300,
-        width: 80,
-        height: 80,
-        shape: TableShape.ROUND,
-        minParty: 2,
-        maxParty: 4,
-        combinableWith: [],
-      };
-
-      const mockResponse: TablePlacement = {
-        id: 'tp_456',
-        tableResourceId: 'table_res_456',
-        floorPlanSectionId: 'sec_123',
-        number: 'T5',
-        x: 200,
-        y: 300,
-        width: 80,
-        height: 80,
-        shape: TableShape.ROUND,
-        minParty: 2,
-        maxParty: 4,
-        combinableWith: [],
-        createdAt: Date.now(),
-        updatedAt: Date.now(),
-      };
-
-      nock(BASE_URL)
-        .post('/floor-plan-sections/sec_123/tables', input)
-        .matchHeader('X-Wiil-Api-Key', API_KEY)
-        .reply(200, {
-          success: true,
-          data: mockResponse,
-          metadata: { timestamp: Date.now(), version: 'v1' },
-        });
-
-      const result = await client.floorPlanSections.addTablePlacement('sec_123', input);
-
-      expect(result.id).toBe('tp_456');
-      expect(result.number).toBe('T5');
-      expect(result.shape).toBe(TableShape.ROUND);
-      expect(result.minParty).toBe(2);
-      expect(result.maxParty).toBe(4);
-    });
-
-    it('should add a booth table placement', async () => {
-      const input = {
-        tableResourceId: 'table_res_booth_01',
-        floorPlanSectionId: 'sec_123',
-        number: 'B1',
-        x: 50,
-        y: 100,
-        width: 120,
-        height: 60,
-        shape: TableShape.BOOTH,
-        rotation: 0,
-        minParty: 2,
-        maxParty: 6,
-        combinableWith: ['table_res_booth_02'],
-        serverSectionId: 'server_sec_1',
-      };
-
-      const mockResponse: TablePlacement = {
-        id: 'tp_booth_001',
-        tableResourceId: 'table_res_booth_01',
-        floorPlanSectionId: 'sec_123',
-        number: 'B1',
-        x: 50,
-        y: 100,
-        width: 120,
-        height: 60,
-        shape: TableShape.BOOTH,
-        rotation: 0,
-        minParty: 2,
-        maxParty: 6,
-        combinableWith: ['table_res_booth_02'],
-        serverSectionId: 'server_sec_1',
-        createdAt: Date.now(),
-        updatedAt: Date.now(),
-      };
-
-      nock(BASE_URL)
-        .post('/floor-plan-sections/sec_123/tables', input)
-        .matchHeader('X-Wiil-Api-Key', API_KEY)
-        .reply(200, {
-          success: true,
-          data: mockResponse,
-          metadata: { timestamp: Date.now(), version: 'v1' },
-        });
-
-      const result = await client.floorPlanSections.addTablePlacement('sec_123', input);
-
-      expect(result.id).toBe('tp_booth_001');
-      expect(result.shape).toBe(TableShape.BOOTH);
-      expect(result.combinableWith).toContain('table_res_booth_02');
-      expect(result.serverSectionId).toBe('server_sec_1');
-    });
-  });
-
-  describe('getTablePlacement', () => {
-    it('should retrieve a table placement by ID', async () => {
-      const mockResponse: TablePlacement = {
-        id: 'tp_123',
-        tableResourceId: 'table_res_123',
-        floorPlanSectionId: 'sec_123',
-        number: 'T1',
-        x: 100,
-        y: 150,
-        width: 80,
-        height: 80,
-        shape: TableShape.SQUARE,
-        minParty: 2,
-        maxParty: 4,
-        combinableWith: [],
-        createdAt: Date.now(),
-        updatedAt: Date.now(),
-      };
-
-      nock(BASE_URL)
-        .get('/floor-plan-sections/sec_123/tables/tp_123')
-        .matchHeader('X-Wiil-Api-Key', API_KEY)
-        .reply(200, {
-          success: true,
-          data: mockResponse,
-          metadata: { timestamp: Date.now(), version: 'v1' },
-        });
-
-      const result = await client.floorPlanSections.getTablePlacement('sec_123', 'tp_123');
-
-      expect(result.id).toBe('tp_123');
-      expect(result.number).toBe('T1');
-      expect(result.shape).toBe(TableShape.SQUARE);
-    });
-
-    it('should throw API error when table placement not found', async () => {
-      nock(BASE_URL)
-        .get('/floor-plan-sections/sec_123/tables/invalid_id')
-        .reply(404, {
-          success: false,
-          error: { code: 'NOT_FOUND', message: 'Table placement not found' },
-          metadata: { timestamp: Date.now(), version: 'v1' },
-        });
-
-      await expect(
-        client.floorPlanSections.getTablePlacement('sec_123', 'invalid_id')
-      ).rejects.toThrow(WiilAPIError);
-    });
-  });
-
-  describe('updateTablePlacement', () => {
-    it('should update a table placement', async () => {
-      const updateData = {
-        id: 'tp_123',
-        x: 150,
-        y: 250,
-        maxParty: 6,
-      };
-
-      const mockResponse: TablePlacement = {
-        id: 'tp_123',
-        tableResourceId: 'table_res_123',
-        floorPlanSectionId: 'sec_123',
-        number: 'T1',
-        x: 150,
-        y: 250,
-        width: 80,
-        height: 80,
-        shape: TableShape.ROUND,
-        minParty: 2,
-        maxParty: 6,
-        combinableWith: [],
-        createdAt: Date.now(),
-        updatedAt: Date.now(),
-      };
-
-      nock(BASE_URL)
-        .patch('/floor-plan-sections/sec_123/tables', updateData)
-        .matchHeader('X-Wiil-Api-Key', API_KEY)
-        .reply(200, {
-          success: true,
-          data: mockResponse,
-          metadata: { timestamp: Date.now(), version: 'v1' },
-        });
-
-      const result = await client.floorPlanSections.updateTablePlacement('sec_123', updateData);
-
-      expect(result.x).toBe(150);
-      expect(result.y).toBe(250);
-      expect(result.maxParty).toBe(6);
-    });
-
-    it('should update table placement shape and rotation', async () => {
-      const updateData = {
-        id: 'tp_123',
-        shape: TableShape.HIGH_TOP,
-        rotation: 45,
-      };
-
-      const mockResponse: TablePlacement = {
-        id: 'tp_123',
-        tableResourceId: 'table_res_123',
-        floorPlanSectionId: 'sec_123',
-        number: 'HT1',
-        x: 100,
-        y: 150,
-        width: 60,
-        height: 60,
-        shape: TableShape.HIGH_TOP,
-        rotation: 45,
-        minParty: 2,
-        maxParty: 4,
-        combinableWith: [],
-        createdAt: Date.now(),
-        updatedAt: Date.now(),
-      };
-
-      nock(BASE_URL)
-        .patch('/floor-plan-sections/sec_123/tables', updateData)
-        .matchHeader('X-Wiil-Api-Key', API_KEY)
-        .reply(200, {
-          success: true,
-          data: mockResponse,
-          metadata: { timestamp: Date.now(), version: 'v1' },
-        });
-
-      const result = await client.floorPlanSections.updateTablePlacement('sec_123', updateData);
-
-      expect(result.shape).toBe(TableShape.HIGH_TOP);
-      expect(result.rotation).toBe(45);
-    });
-  });
-
-  describe('removeTablePlacement', () => {
-    it('should remove a table placement from a section', async () => {
-      nock(BASE_URL)
-        .delete('/floor-plan-sections/sec_123/tables/tp_456')
-        .matchHeader('X-Wiil-Api-Key', API_KEY)
-        .reply(200, {
-          success: true,
-          data: true,
-          metadata: { timestamp: Date.now(), version: 'v1' },
-        });
-
-      const result = await client.floorPlanSections.removeTablePlacement('sec_123', 'tp_456');
-      expect(result).toBe(true);
-    });
-
-    it('should throw API error when table placement not found', async () => {
-      nock(BASE_URL)
-        .delete('/floor-plan-sections/sec_123/tables/invalid_id')
-        .reply(404, {
-          success: false,
-          error: { code: 'NOT_FOUND', message: 'Table placement not found' },
-          metadata: { timestamp: Date.now(), version: 'v1' },
-        });
-
-      await expect(
-        client.floorPlanSections.removeTablePlacement('sec_123', 'invalid_id')
-      ).rejects.toThrow(WiilAPIError);
     });
   });
 });

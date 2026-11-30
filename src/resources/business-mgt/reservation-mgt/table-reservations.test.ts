@@ -5,7 +5,15 @@
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import nock from 'nock';
 import { WiilClient } from '../../../client/WiilClient';
-import { TableReservation, PaginatedResultType, ReservationStatus } from 'wiil-core-js';
+import {
+  BusinessIntegrationProvider,
+  PaginatedResultType,
+  PaymentStatus,
+  ReservationStatus,
+  ResourceType,
+  TableReservation,
+  TableReservationSlotQueryResponse,
+} from 'wiil-core-js';
 import { WiilAPIError, WiilValidationError } from '../../../errors/WiilError';
 
 const BASE_URL = 'https://api.wiil.io/v1';
@@ -28,6 +36,7 @@ describe('TableReservationsResource', () => {
   describe('create', () => {
     it('should create a new table reservation', async () => {
       const input = {
+        paymentLinkRequested: true,
         locationId: 'loc_123',
         resourceId: 'table_456',
         customerId: 'cust_789',
@@ -52,6 +61,8 @@ describe('TableReservationsResource', () => {
         isVip: false,
         notes: 'Anniversary dinner',
         specialRequests: 'Window seat preferred',
+        paymentStatus: PaymentStatus.PENDING,
+        seatedTabId: null,
         createdAt: Date.now(),
         updatedAt: Date.now(),
       };
@@ -76,6 +87,7 @@ describe('TableReservationsResource', () => {
 
     it('should create a VIP table reservation with floor plan', async () => {
       const input = {
+        paymentLinkRequested: false,
         locationId: 'loc_123',
         channelId: 'channel_001',
         resourceId: 'table_vip_01',
@@ -90,8 +102,9 @@ describe('TableReservationsResource', () => {
         isVip: true,
         specialRequests: 'Champagne on arrival',
         externalRef: {
+          businessIntegrationConfigurationId: 'bic_1',
+          businessIntegrationProvider: BusinessIntegrationProvider.TOAST,
           externalId: 'ext_123',
-          source: 'opentable',
         },
       };
 
@@ -111,9 +124,12 @@ describe('TableReservationsResource', () => {
         isVip: true,
         specialRequests: 'Champagne on arrival',
         externalRef: {
+          businessIntegrationConfigurationId: 'bic_1',
+          businessIntegrationProvider: BusinessIntegrationProvider.TOAST,
           externalId: 'ext_123',
-          source: 'opentable',
         },
+        paymentStatus: PaymentStatus.PENDING,
+        seatedTabId: null,
         createdAt: Date.now(),
         updatedAt: Date.now(),
       };
@@ -133,7 +149,8 @@ describe('TableReservationsResource', () => {
       expect(result.isVip).toBe(true);
       expect(result.floorPlanId).toBe('fp_123');
       expect(result.floorPlanSectionId).toBe('sec_main');
-      expect(result.externalRef?.source).toBe('opentable');
+      expect(result.externalRef?.externalId).toBe('ext_123');
+      expect(result.externalRef?.businessIntegrationProvider).toBe(BusinessIntegrationProvider.TOAST);
     });
   });
 
@@ -149,6 +166,8 @@ describe('TableReservationsResource', () => {
         duration: 60,
         status: ReservationStatus.CONFIRMED,
         isVip: false,
+        paymentStatus: PaymentStatus.PENDING,
+        seatedTabId: null,
         createdAt: Date.now(),
         updatedAt: Date.now(),
       };
@@ -196,6 +215,8 @@ describe('TableReservationsResource', () => {
           duration: 60,
           status: ReservationStatus.CONFIRMED,
           isVip: false,
+          paymentStatus: PaymentStatus.PENDING,
+          seatedTabId: null,
           createdAt: Date.now(),
           updatedAt: Date.now(),
         },
@@ -208,6 +229,8 @@ describe('TableReservationsResource', () => {
           duration: 90,
           status: ReservationStatus.PENDING,
           isVip: false,
+          paymentStatus: PaymentStatus.PENDING,
+          seatedTabId: null,
           createdAt: Date.now(),
           updatedAt: Date.now(),
         },
@@ -286,6 +309,8 @@ describe('TableReservationsResource', () => {
           duration: 90,
           status: ReservationStatus.CONFIRMED,
           isVip: false,
+          paymentStatus: PaymentStatus.PENDING,
+          seatedTabId: null,
           createdAt: Date.now(),
           updatedAt: Date.now(),
         },
@@ -334,6 +359,8 @@ describe('TableReservationsResource', () => {
           duration: 60,
           status: ReservationStatus.PENDING,
           isVip: false,
+          paymentStatus: PaymentStatus.PENDING,
+          seatedTabId: null,
           createdAt: Date.now(),
           updatedAt: Date.now(),
         },
@@ -346,6 +373,8 @@ describe('TableReservationsResource', () => {
           duration: 120,
           status: ReservationStatus.CONFIRMED,
           isVip: true,
+          paymentStatus: PaymentStatus.PAID,
+          seatedTabId: null,
           createdAt: Date.now(),
           updatedAt: Date.now(),
         },
@@ -365,7 +394,7 @@ describe('TableReservationsResource', () => {
 
       nock(BASE_URL)
         .get('/table-reservations/by-date-range')
-        .query({ startTime: startTime.toString(), endTime: endTime.toString() })
+        .query({ start: startTime.toString(), end: endTime.toString() })
         .matchHeader('X-Wiil-Api-Key', API_KEY)
         .reply(200, {
           success: true,
@@ -398,8 +427,8 @@ describe('TableReservationsResource', () => {
       nock(BASE_URL)
         .get('/table-reservations/by-date-range')
         .query({
-          startTime: startTime.toString(),
-          endTime: endTime.toString(),
+          start: startTime.toString(),
+          end: endTime.toString(),
           page: '3',
           pageSize: '15',
         })
@@ -439,6 +468,8 @@ describe('TableReservationsResource', () => {
         status: ReservationStatus.CONFIRMED,
         notes: 'Updated party size',
         isVip: false,
+        paymentStatus: PaymentStatus.PENDING,
+        seatedTabId: null,
         createdAt: Date.now(),
         updatedAt: Date.now(),
       };
@@ -474,6 +505,8 @@ describe('TableReservationsResource', () => {
         duration: 90,
         status: ReservationStatus.SEATED,
         isVip: false,
+        paymentStatus: PaymentStatus.PENDING,
+        seatedTabId: 'tab_001',
         createdAt: Date.now(),
         updatedAt: Date.now(),
       };
@@ -504,12 +537,14 @@ describe('TableReservationsResource', () => {
         duration: 90,
         status: ReservationStatus.CANCELLED,
         isVip: false,
+        paymentStatus: PaymentStatus.PENDING,
+        seatedTabId: null,
         createdAt: Date.now(),
         updatedAt: Date.now(),
       };
 
       nock(BASE_URL)
-        .post('/table-reservations/tres_123/cancel', { reason: 'Customer requested cancellation' })
+        .post('/table-reservations/tres_123/cancel', { cancelReason: 'Customer requested cancellation' })
         .matchHeader('X-Wiil-Api-Key', API_KEY)
         .reply(200, {
           success: true,
@@ -522,7 +557,7 @@ describe('TableReservationsResource', () => {
       expect(result.status).toBe(ReservationStatus.CANCELLED);
     });
 
-    it('should cancel a table reservation without reason', async () => {
+    it('should send an empty body when cancelling without a reason', async () => {
       const mockResponse: TableReservation = {
         id: 'tres_456',
         resourceId: 'table_789',
@@ -532,12 +567,14 @@ describe('TableReservationsResource', () => {
         duration: 60,
         status: ReservationStatus.CANCELLED,
         isVip: false,
+        paymentStatus: PaymentStatus.PENDING,
+        seatedTabId: null,
         createdAt: Date.now(),
         updatedAt: Date.now(),
       };
 
       nock(BASE_URL)
-        .post('/table-reservations/tres_456/cancel', { reason: undefined })
+        .post('/table-reservations/tres_456/cancel', {})
         .matchHeader('X-Wiil-Api-Key', API_KEY)
         .reply(200, {
           success: true,
@@ -593,6 +630,8 @@ describe('TableReservationsResource', () => {
           duration: 60,
           status: ReservationStatus.PENDING,
           isVip: false,
+          paymentStatus: PaymentStatus.PENDING,
+          seatedTabId: null,
           createdAt: Date.now(),
           updatedAt: Date.now(),
         },
@@ -605,6 +644,8 @@ describe('TableReservationsResource', () => {
           duration: 90,
           status: ReservationStatus.CONFIRMED,
           isVip: true,
+          paymentStatus: PaymentStatus.PAID,
+          seatedTabId: null,
           createdAt: Date.now(),
           updatedAt: Date.now(),
         },
@@ -671,98 +712,72 @@ describe('TableReservationsResource', () => {
     });
   });
 
-  describe('createBatch', () => {
-    it('should create multiple table reservations in batch', async () => {
-      const batchInput = [
-        {
-          resourceId: 'table_1',
-          customerId: 'cust_1',
+  describe('create validation', () => {
+    it('should reject a party name longer than 120 characters', async () => {
+      await expect(
+        client.tableReservations.create({
+          paymentLinkRequested: false,
+          resourceId: 'table_456',
+          customerId: 'cust_789',
           personsNumber: 2,
-          time: Date.now() + 86400000,
+          partyName: 'x'.repeat(121),
+          time: 1767276000,
           duration: 60,
-          status: ReservationStatus.PENDING,
+          status: ReservationStatus.WAITLISTED,
           isVip: false,
-        },
-        {
-          resourceId: 'table_2',
-          customerId: 'cust_2',
-          personsNumber: 4,
-          time: Date.now() + 172800000,
-          duration: 90,
-          status: ReservationStatus.PENDING,
-          isVip: false,
-        },
-      ];
+        })
+      ).rejects.toThrow(WiilValidationError);
+    });
+  });
 
-      const mockReservations: TableReservation[] = [
-        {
-          id: 'tres_1',
-          resourceId: 'table_1',
-          customerId: 'cust_1',
-          personsNumber: 2,
-          time: batchInput[0].time,
-          duration: 60,
-          status: ReservationStatus.PENDING,
-          isVip: false,
-          createdAt: Date.now(),
-          updatedAt: Date.now(),
-        },
-        {
-          id: 'tres_2',
-          resourceId: 'table_2',
-          customerId: 'cust_2',
-          personsNumber: 4,
-          time: batchInput[1].time,
-          duration: 90,
-          status: ReservationStatus.PENDING,
-          isVip: false,
-          createdAt: Date.now(),
-          updatedAt: Date.now(),
-        },
-      ];
-
-      const mockResponse: PaginatedResultType<TableReservation> = {
-        data: mockReservations,
-        meta: {
-          page: 1,
-          pageSize: 50,
-          totalCount: 2,
-          totalPages: 1,
-          hasNextPage: false,
-          hasPreviousPage: false,
-        },
+  describe('getAvailableSlots', () => {
+    it('should query table slots for a party size', async () => {
+      const slotResponse: TableReservationSlotQueryResponse = {
+        resourceType: ResourceType.TABLE,
+        localDate: '2026-01-01',
+        generatedAt: 1767200000,
+        slots: [
+          {
+            resourceId: 'table_456',
+            startTimeOfDay: '7:00 PM',
+            startMinuteOfDay: 1140,
+            endMinuteOfDay: 1230,
+            startTimeUtcSec: 1767312000,
+            endTimeUtcSec: 1767317400,
+            isAvailable: true,
+            capacityRemaining: 3,
+          },
+        ],
       };
 
       nock(BASE_URL)
-        .post('/table-reservations/batch', batchInput)
+        .get('/table-reservations/available-slots')
+        .query({
+          resourceType: ResourceType.TABLE,
+          localDate: '2026-01-01',
+          partySize: '4',
+          maxResults: '10',
+          floorPlanId: 'fp_123',
+          floorPlanSectionId: 'sec_main',
+        })
         .matchHeader('X-Wiil-Api-Key', API_KEY)
         .reply(200, {
           success: true,
-          data: mockResponse,
+          data: slotResponse,
           metadata: { timestamp: Date.now(), version: 'v1' },
         });
 
-      const result = await client.tableReservations.createBatch(batchInput);
+      const result = await client.tableReservations.getAvailableSlots({
+        resourceType: ResourceType.TABLE,
+        localDate: '2026-01-01',
+        partySize: 4,
+        maxResults: 10,
+        floorPlanId: 'fp_123',
+        floorPlanSectionId: 'sec_main',
+      });
 
-      expect(result.data).toHaveLength(2);
-      expect(result.data[0].id).toBe('tres_1');
-      expect(result.data[1].id).toBe('tres_2');
-    });
-
-    it('should throw validation error when batch exceeds limit', async () => {
-      const batchInput = Array.from({ length: 51 }, (_, i) => ({
-        resourceId: `table_${i}`,
-        customerId: `cust_${i}`,
-        personsNumber: 2,
-        time: Date.now() + 86400000,
-        duration: 60,
-        status: ReservationStatus.PENDING,
-        isVip: false,
-      }));
-
-      await expect(
-        client.tableReservations.createBatch(batchInput)
-      ).rejects.toThrow(WiilValidationError);
+      expect(result.slots).toHaveLength(1);
+      expect(result.slots[0].startTimeOfDay).toBe('7:00 PM');
     });
   });
 });

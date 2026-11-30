@@ -50,12 +50,12 @@ Organization
 
 - **Purpose**: Voice conversations via phone calls
 - **Channel Identifier**: Phone number (E.164 format)
-- **Setup Time**: ~5 minutes (phone purchase processing)
+- **Setup Time**: A few minutes (`telephonyProvider.purchase()` waits up to 2 minutes for the purchase to finish)
 
 **Example**:
 ```typescript
 // Phone number: +12125551234
-// Channel type: CALLS
+// Channel type: DeploymentType.CALLS ('calls')
 // Identifier: "+12125551234"
 ```
 
@@ -64,12 +64,12 @@ Organization
 
 - **Purpose**: Text-based messaging via SMS
 - **Channel Identifier**: Phone number (E.164 format)
-- **Setup Time**: ~5 minutes (phone purchase processing)
+- **Setup Time**: A few minutes (`telephonyProvider.purchase()` waits up to 2 minutes for the purchase to finish)
 
 **Example**:
 ```typescript
 // Phone number: +12125551234
-// Channel type: SMS
+// Channel type: DeploymentType.SMS ('sms')
 // Identifier: "+12125551234"
 ```
 
@@ -77,22 +77,36 @@ Organization
 **Manual creation** via SDK
 
 - **Purpose**: Browser-based chat and voice
-- **Channel Identifier**: Website URL
+- **Channel Identifier**: Website URL (must be a valid URL, e.g. `https://example.com` or `localhost:3000`)
 - **Setup Time**: ~2 minutes
 
 **Example**:
 ```typescript
 // Website: https://example.com
-// Channel type: WEB
+// Channel type: DeploymentType.WEB ('web')
 // Identifier: "https://example.com"
 ```
 
-### MOBILE - Native Apps 🚧
-**Coming Soon**
+### MOBILE - Native Apps
+**Manual creation** via SDK
 
 - **Purpose**: iOS and Android app integration
 - **Channel Identifier**: App package/bundle ID
-- **Status**: In development
+- **Channel type**: `DeploymentType.MOBILE` (`'mobile-app'`)
+
+### SOCIAL_MESSAGING - Social Messaging
+**Manual creation** via SDK
+
+- **Purpose**: Conversations on WhatsApp, Telegram, Facebook Messenger or Instagram DM
+- **Channel Identifier**: Provider-specific ID (e.g. WhatsApp business number, Telegram bot username)
+- **Channel type**: `DeploymentType.SOCIAL_MESSAGING` (`'social-messaging'`); the provider is set by `SocialChannelType` in the configuration
+
+### EMAIL - Email
+**Manual creation** via SDK
+
+- **Purpose**: Email conversations
+- **Channel Identifier**: Email address (e.g. `support@example.com`)
+- **Channel type**: `DeploymentType.EMAIL` (`'email'`)
 
 ---
 
@@ -102,10 +116,12 @@ Each channel has a unique identifier based on its type:
 
 | Channel Type | Identifier Format | Example |
 |-------------|-------------------|---------|
-| CALLS | E.164 phone number | `+12125551234` |
-| SMS | E.164 phone number | `+12125551234` |
-| WEB | Website URL | `https://example.com` |
-| MOBILE | Package/Bundle ID | `com.example.app` |
+| CALLS (`'calls'`) | E.164 phone number | `+12125551234` |
+| SMS (`'sms'`) | E.164 phone number | `+12125551234` |
+| WEB (`'web'`) | Website URL | `https://example.com` |
+| MOBILE (`'mobile-app'`) | Package/Bundle ID | `com.example.app` |
+| SOCIAL_MESSAGING (`'social-messaging'`) | Provider channel ID | `+12125551234` (WhatsApp) |
+| EMAIL (`'email'`) | Email address | `support@example.com` |
 
 ---
 
@@ -115,8 +131,8 @@ Each channel has a unique identifier based on its type:
 
 **Automatic Creation**:
 - Purchase a phone number → Get 2 channels automatically
-- Cannot create CALLS/SMS channels directly
-- Managed through PhoneConfiguration
+- No need to create CALLS/SMS channels yourself
+- Managed through PhoneConfiguration (`voiceChannelId` / `smsChannelId`, which can be `null`)
 
 **Workflow**:
 ```
@@ -132,7 +148,7 @@ Each channel has a unique identifier based on its type:
 4. Create deployments using channel IDs
 ```
 
-### Web Channels
+### Web Channels (and other non-telephony channels)
 
 **Manual Creation**:
 - Create channel directly via SDK
@@ -156,21 +172,51 @@ Each channel has a unique identifier based on its type:
 
 Each channel type has specific configuration options:
 
-### Phone Channel Config
+### Phone Channel Config (CALLS and SMS)
 ```typescript
 {
-  phoneConfigurationId: string,      // Links to PhoneConfiguration
-  hasForwardingEnabled: boolean      // Enable call forwarding
+  phoneConfigurationId: string,             // Required. Links to PhoneConfiguration
+  hasForwardingEnabled?: boolean,           // Enable call forwarding (default: false)
+  forwardingPhoneNumber?: string | null     // E.164 number to forward calls to
 }
 ```
 
 ### Web Channel Config
 ```typescript
 {
-  communicationType: 'TEXT' | 'VOICE' | 'UNIFIED',
-  widgetConfiguration: {
-    position: 'left' | 'right'
+  communicationType?: 'text' | 'voice' | 'unified',  // OttCommunicationType (default: 'unified')
+  customCssUrl?: string | null,                       // URL of a custom stylesheet for the widget
+  widgetConfiguration?: {
+    position?: 'left' | 'right',                      // default: 'right'
+    theme?: 'light' | 'dark' | 'custom' | null,
+    customTheme?: Record<string, string>              // Applied only when theme is 'custom'
   }
+}
+// Web channels also expose allowedOrigins (extra origins the widget may run on).
+// It is read-only: you cannot set it when creating or updating a channel.
+```
+
+### Mobile App Channel Config
+```typescript
+{
+  packageName?: string,                  // App bundle ID / package name
+  platform?: 'ios' | 'android'           // MobilePlatform (default: 'ios')
+}
+```
+
+### Social Messaging Channel Config
+```typescript
+{
+  socialMessagingConfigurationId: string,  // Social messaging provider configuration ID
+  channelType: SocialChannelType,          // TELEGRAM | WHATSAPP | FACEBOOK_MESSENGER | INSTAGRAM_DM
+  channelMode?: 'messaging' | 'voice' | 'unified'  // default: 'messaging'; voice/unified are WhatsApp only
+}
+```
+
+### Email Channel Config
+```typescript
+{
+  emailConfigurationId: string             // Email provider configuration ID
 }
 ```
 
@@ -183,6 +229,7 @@ Choose your channel type:
 - **Voice Calls**: [Phone Purchase Guide](./phone-purchase.md) → [Voice Channels](./voice-channels.md)
 - **SMS**: [Phone Purchase Guide](./phone-purchase.md) → [SMS Channels](./sms-channels.md)
 - **Web Chat**: [Web Channels Guide](./web-channels.md)
+- **Channel management (all types)**: [Deployment Channels Reference](../service-mgt/deployment-channels-guide.md)
 
 ---
 

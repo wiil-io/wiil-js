@@ -5,7 +5,7 @@ This guide covers creating and managing deployment configurations using the WIIL
 ## Quick Start
 
 ```typescript
-import { WiilClient, DeploymentType, BusinessSupportServices } from 'wiil-js';
+import { WiilClient } from 'wiil-js';
 
 const client = new WiilClient({
   apiKey: 'your-api-key',
@@ -43,6 +43,8 @@ Deployment configurations are the **central composition entity** in the WIIL pla
 
 ## Enums
 
+All enums are imported from `wiil-core-js`.
+
 ### DeploymentStatus
 
 ```typescript
@@ -72,16 +74,22 @@ enum DeploymentProvisioningType {
 | agentConfigurationId | string | Yes | Agent configuration ID (N:1 relationship) |
 | instructionConfigurationId | string | Yes | Instruction configuration ID (N:1 relationship) |
 | deploymentName | string | No | Human-readable name |
-| deploymentStatus | DeploymentStatus | Auto | Current status (defaults to PENDING) |
-| provisioningType | DeploymentProvisioningType | No | Processing type (default: DIRECT) |
-| provisioningConfigChainId | string | No | Chain ID (required for CHAINED type) |
+| locationId | string \| null | No | Business location this deployment is scoped to |
+| deploymentStatus | DeploymentStatus | Auto | Not accepted by `create()`; new deployments start as PENDING. `createChain()` requires `DeploymentStatus.PENDING` |
+| provisioningType | DeploymentProvisioningType | Auto | Not accepted by `create()` (new deployments use DIRECT); `createChain()` defaults it to CHAINED |
+| provisioningConfigChainId | string | No | Chain ID (required by `createChain()`) |
 | isActive | boolean | No | Whether accepting interactions (default: false) |
+| widgetFaqs | string[] \| null | No | IDs of widget FAQs to surface in the chat widget |
+| supportDataCatalog | boolean | No | Whether customer chat may add image galleries and the cart tray (default: false) |
+| isSystemManaged | boolean \| null | Read-only | Whether the platform manages this deployment |
 
 ## CRUD Operations
 
 ### Create Deployment Configuration
 
 ```typescript
+import { DeploymentType, BusinessSupportServices, OttCommunicationType } from 'wiil-core-js';
+
 // Get or create prerequisites
 const model = await client.supportModels.getDefaultMultiMode();
 
@@ -105,7 +113,7 @@ const channel = await client.deploymentChannels.create({
   deploymentType: DeploymentType.WEB,
   channelName: 'Support Chat',
   recordingEnabled: true,
-  configuration: { communicationType: 'unified' },
+  configuration: { communicationType: OttCommunicationType.UNIFIED },
 });
 
 // Get project
@@ -127,15 +135,19 @@ console.log('Status:', deployment.deploymentStatus);
 
 ### Create Chained Deployment
 
-For voice deployments with STT/TTS processing:
+For voice deployments with STT/TTS processing, use a chained deployment.
+`createChain()` requires `provisioningConfigChainId` and `deploymentStatus: DeploymentStatus.PENDING`; `provisioningType` defaults to CHAINED.
 
 ```typescript
+import { DeploymentStatus } from 'wiil-core-js';
+
 const chainedDeployment = await client.deploymentConfigs.createChain({
   projectId: 'proj_123',
   deploymentChannelId: 'channel_456',
   agentConfigurationId: 'agent_789',
   instructionConfigurationId: 'instr_abc',
   provisioningConfigChainId: 'chain_xyz',
+  deploymentStatus: DeploymentStatus.PENDING,
   deploymentName: 'Voice Support Line',
 });
 ```
@@ -209,7 +221,8 @@ if (deleted) {
 Full workflow demonstrating deployment configuration lifecycle:
 
 ```typescript
-import { WiilClient, DeploymentType, BusinessSupportServices } from 'wiil-js';
+import { WiilClient } from 'wiil-js';
+import { DeploymentType, BusinessSupportServices, OttCommunicationType } from 'wiil-core-js';
 
 const client = new WiilClient({
   apiKey: process.env.WIIL_API_KEY!,
@@ -262,7 +275,7 @@ async function createFullDeployment() {
     deploymentType: DeploymentType.WEB,
     channelName: 'Test Deployment Channel',
     recordingEnabled: true,
-    configuration: { communicationType: 'unified' },
+    configuration: { communicationType: OttCommunicationType.UNIFIED },
   });
   console.log('Channel created:', channel.id);
 
@@ -331,8 +344,10 @@ createFullDeployment().catch(console.error);
 
 **Error:**
 ```
-WiilValidationError: agentConfigurationId is required
+WiilValidationError: Request validation failed
 ```
+
+`error.details` lists the Zod issues; a missing reference shows up as an issue with path `['agentConfigurationId']`.
 
 **Solution:**
 Ensure all required IDs are provided and valid:
@@ -370,8 +385,10 @@ try {
 } catch (error) {
   // Channel is available
   const deployment = await client.deploymentConfigs.create({
+    projectId: projectId,
     deploymentChannelId: channelId,
-    // ...
+    agentConfigurationId: agentId,
+    instructionConfigurationId: instructionId,
   });
 }
 ```
@@ -401,22 +418,31 @@ await client.deploymentConfigs.delete(deploymentId);
 
 **Error:**
 ```
-WiilValidationError: provisioningConfigChainId is required for CHAINED provisioning type
+WiilValidationError: Request validation failed
 ```
 
+`createChain()` reports an issue for a missing `provisioningConfigChainId` or `deploymentStatus`. `create()` has no `provisioningType` or `deploymentStatus` fields, so TypeScript rejects them there.
+
 **Solution:**
-Use `createChain()` for chained deployments or provide the chain ID:
+Use `createChain()` with a chain ID for chained deployments, or `create()` for direct deployments:
 
 ```typescript
 // Option 1: Use createChain method
-const deployment = await client.deploymentConfigs.createChain({
-  // ... other fields
+const chainDeployment = await client.deploymentConfigs.createChain({
+  projectId: projectId,
+  deploymentChannelId: channelId,
+  agentConfigurationId: agentId,
+  instructionConfigurationId: instructionId,
   provisioningConfigChainId: 'chain_123',
+  deploymentStatus: DeploymentStatus.PENDING,
 });
 
-// Option 2: Stick with DIRECT provisioning (default)
-const deployment = await client.deploymentConfigs.create({
-  // provisioningType defaults to DIRECT, no chain needed
-  // ...
+// Option 2: Stick with DIRECT provisioning
+const directDeployment = await client.deploymentConfigs.create({
+  // No provisioningType or chain ID: new deployments use DIRECT
+  projectId: projectId,
+  deploymentChannelId: channelId,
+  agentConfigurationId: agentId,
+  instructionConfigurationId: instructionId,
 });
 ```

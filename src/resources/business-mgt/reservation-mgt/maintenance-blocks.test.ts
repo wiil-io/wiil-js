@@ -11,6 +11,9 @@ import { WiilAPIError, WiilValidationError } from '../../../errors/WiilError';
 const BASE_URL = 'https://api.wiil.io/v1';
 const API_KEY = 'test-api-key';
 
+/** Maintenance block dates are Unix epoch seconds. */
+const nowSeconds = () => Math.floor(Date.now() / 1000);
+
 describe('MaintenanceBlocksResource', () => {
   let client: WiilClient;
 
@@ -27,8 +30,8 @@ describe('MaintenanceBlocksResource', () => {
 
   describe('create', () => {
     it('should create a new maintenance block', async () => {
-      const startDate = Date.now();
-      const endDate = startDate + 86400000;
+      const startDate = nowSeconds();
+      const endDate = startDate + 86400;
 
       const input = {
         locationId: 'loc_123',
@@ -68,8 +71,8 @@ describe('MaintenanceBlocksResource', () => {
     });
 
     it('should create a maintenance block without optional fields', async () => {
-      const startDate = Date.now() + 172800000;
-      const endDate = startDate + 259200000;
+      const startDate = nowSeconds() + 172800;
+      const endDate = startDate + 259200;
 
       const input = {
         resourceInstanceId: 'ri_789',
@@ -103,8 +106,8 @@ describe('MaintenanceBlocksResource', () => {
     });
 
     it('should create a maintenance block with long duration', async () => {
-      const startDate = Date.now();
-      const endDate = startDate + 604800000; // 7 days
+      const startDate = nowSeconds();
+      const endDate = startDate + 604800; // 7 days
 
       const input = {
         locationId: 'loc_hotel_001',
@@ -137,14 +140,14 @@ describe('MaintenanceBlocksResource', () => {
       const result = await client.maintenanceBlocks.create(input);
 
       expect(result.id).toBe('mb_renovation_001');
-      expect(result.endDate - result.startDate).toBe(604800000);
+      expect(result.endDate - result.startDate).toBe(604800);
     });
   });
 
   describe('get', () => {
     it('should retrieve a maintenance block by ID', async () => {
-      const startDate = Date.now();
-      const endDate = startDate + 86400000;
+      const startDate = nowSeconds();
+      const endDate = startDate + 86400;
 
       const mockResponse: MaintenanceBlock = {
         id: 'mb_123',
@@ -189,10 +192,10 @@ describe('MaintenanceBlocksResource', () => {
 
   describe('getByResourceInstance', () => {
     it('should retrieve maintenance blocks by resource instance ID', async () => {
-      const startDate1 = Date.now();
-      const endDate1 = startDate1 + 86400000;
-      const startDate2 = Date.now() + 604800000;
-      const endDate2 = startDate2 + 172800000;
+      const startDate1 = nowSeconds();
+      const endDate1 = startDate1 + 86400;
+      const startDate2 = nowSeconds() + 604800;
+      const endDate2 = startDate2 + 172800;
 
       const mockBlocks: MaintenanceBlock[] = [
         {
@@ -228,7 +231,7 @@ describe('MaintenanceBlocksResource', () => {
       };
 
       nock(BASE_URL)
-        .get('/maintenance-blocks/by-resource-instance/ri_123')
+        .get('/maintenance-blocks/by-resource/ri_123')
         .matchHeader('X-Wiil-Api-Key', API_KEY)
         .reply(200, {
           success: true,
@@ -256,7 +259,7 @@ describe('MaintenanceBlocksResource', () => {
       };
 
       nock(BASE_URL)
-        .get('/maintenance-blocks/by-resource-instance/ri_123')
+        .get('/maintenance-blocks/by-resource/ri_123')
         .query({ page: '2', pageSize: '10' })
         .matchHeader('X-Wiil-Api-Key', API_KEY)
         .reply(200, {
@@ -277,8 +280,8 @@ describe('MaintenanceBlocksResource', () => {
 
   describe('getByLocation', () => {
     it('should retrieve maintenance blocks by location ID', async () => {
-      const startDate = Date.now();
-      const endDate = startDate + 86400000;
+      const startDate = nowSeconds();
+      const endDate = startDate + 86400;
 
       const mockBlocks: MaintenanceBlock[] = [
         {
@@ -295,8 +298,8 @@ describe('MaintenanceBlocksResource', () => {
           id: 'mb_2',
           locationId: 'loc_123',
           resourceInstanceId: 'ri_2',
-          startDate: startDate + 3600000,
-          endDate: endDate + 3600000,
+          startDate: startDate + 3600,
+          endDate: endDate + 3600,
           reason: 'Plumbing work',
           createdAt: Date.now(),
           updatedAt: Date.now(),
@@ -365,10 +368,10 @@ describe('MaintenanceBlocksResource', () => {
 
   describe('getByDateRange', () => {
     it('should retrieve maintenance blocks by date range', async () => {
-      const rangeStart = Date.now();
-      const rangeEnd = rangeStart + 604800000; // 7 days
-      const blockStart = rangeStart + 86400000;
-      const blockEnd = blockStart + 172800000;
+      const rangeStart = nowSeconds();
+      const rangeEnd = rangeStart + 604800; // 7 days
+      const blockStart = rangeStart + 86400;
+      const blockEnd = blockStart + 172800;
 
       const mockBlocks: MaintenanceBlock[] = [
         {
@@ -383,8 +386,8 @@ describe('MaintenanceBlocksResource', () => {
         {
           id: 'mb_2',
           resourceInstanceId: 'ri_2',
-          startDate: blockStart + 86400000,
-          endDate: blockEnd + 86400000,
+          startDate: blockStart + 86400,
+          endDate: blockEnd + 86400,
           reason: 'Repairs',
           createdAt: Date.now(),
           updatedAt: Date.now(),
@@ -420,8 +423,8 @@ describe('MaintenanceBlocksResource', () => {
     });
 
     it('should get maintenance blocks by date range with pagination', async () => {
-      const rangeStart = Date.now();
-      const rangeEnd = rangeStart + 2592000000; // 30 days
+      const rangeStart = nowSeconds();
+      const rangeEnd = rangeStart + 2592000; // 30 days
 
       const mockResponse: PaginatedResultType<MaintenanceBlock> = {
         data: [],
@@ -458,12 +461,51 @@ describe('MaintenanceBlocksResource', () => {
       expect(result.meta.page).toBe(2);
       expect(result.meta.hasPreviousPage).toBe(true);
     });
+
+    it('should filter maintenance blocks by location', async () => {
+      const rangeStart = nowSeconds();
+      const rangeEnd = rangeStart + 604800;
+      const mockResponse: PaginatedResultType<MaintenanceBlock> = {
+        data: [],
+        meta: {
+          page: 1,
+          pageSize: 20,
+          totalCount: 0,
+          totalPages: 0,
+          hasNextPage: false,
+          hasPreviousPage: false,
+        },
+      };
+
+      nock(BASE_URL)
+        .get('/maintenance-blocks/by-date-range')
+        .query({
+          startDate: rangeStart.toString(),
+          endDate: rangeEnd.toString(),
+          page: '2',
+          pageSize: '10',
+          locationId: 'loc_123',
+        })
+        .matchHeader('X-Wiil-Api-Key', API_KEY)
+        .reply(200, {
+          success: true,
+          data: mockResponse,
+          metadata: { timestamp: Date.now(), version: 'v1' },
+        });
+
+      await client.maintenanceBlocks.getByDateRange(
+        rangeStart,
+        rangeEnd,
+        { page: 2, pageSize: 10 },
+        'loc_123'
+      );
+    });
   });
 
   describe('update', () => {
     it('should update a maintenance block', async () => {
-      const startDate = Date.now();
-      const endDate = startDate + 259200000; // 3 days
+      const startDate = nowSeconds();
+      const endDate = startDate + 259200; // 3 days
 
       const updateData = {
         id: 'mb_123',
@@ -482,7 +524,7 @@ describe('MaintenanceBlocksResource', () => {
       };
 
       nock(BASE_URL)
-        .patch('/maintenance-blocks', updateData)
+        .patch('/maintenance-blocks/mb_123', updateData)
         .matchHeader('X-Wiil-Api-Key', API_KEY)
         .reply(200, {
           success: true,
@@ -497,8 +539,8 @@ describe('MaintenanceBlocksResource', () => {
     });
 
     it('should update maintenance block start date', async () => {
-      const newStartDate = Date.now() + 86400000;
-      const endDate = newStartDate + 172800000;
+      const newStartDate = nowSeconds() + 86400;
+      const endDate = newStartDate + 172800;
 
       const updateData = {
         id: 'mb_123',
@@ -516,7 +558,7 @@ describe('MaintenanceBlocksResource', () => {
       };
 
       nock(BASE_URL)
-        .patch('/maintenance-blocks', updateData)
+        .patch('/maintenance-blocks/mb_123', updateData)
         .matchHeader('X-Wiil-Api-Key', API_KEY)
         .reply(200, {
           success: true,
@@ -562,10 +604,10 @@ describe('MaintenanceBlocksResource', () => {
 
   describe('list', () => {
     it('should list maintenance blocks with pagination', async () => {
-      const startDate1 = Date.now();
-      const endDate1 = startDate1 + 86400000;
-      const startDate2 = Date.now() + 172800000;
-      const endDate2 = startDate2 + 86400000;
+      const startDate1 = nowSeconds();
+      const endDate1 = startDate1 + 86400;
+      const startDate2 = nowSeconds() + 172800;
+      const endDate2 = startDate2 + 86400;
 
       const mockBlocks: MaintenanceBlock[] = [
         {
@@ -651,10 +693,10 @@ describe('MaintenanceBlocksResource', () => {
 
   describe('createBatch', () => {
     it('should create multiple maintenance blocks in batch', async () => {
-      const startDate1 = Date.now() + 86400000;
-      const endDate1 = startDate1 + 172800000;
-      const startDate2 = Date.now() + 604800000;
-      const endDate2 = startDate2 + 86400000;
+      const startDate1 = nowSeconds() + 86400;
+      const endDate1 = startDate1 + 172800;
+      const startDate2 = nowSeconds() + 604800;
+      const endDate2 = startDate2 + 86400;
 
       const batchInput = [
         {
@@ -721,8 +763,8 @@ describe('MaintenanceBlocksResource', () => {
     });
 
     it('should throw validation error when batch exceeds limit', async () => {
-      const startDate = Date.now() + 86400000;
-      const endDate = startDate + 86400000;
+      const startDate = nowSeconds() + 86400;
+      const endDate = startDate + 86400;
 
       const batchInput = Array.from({ length: 51 }, (_, i) => ({
         resourceInstanceId: `ri_${i}`,

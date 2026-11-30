@@ -10,7 +10,7 @@ import {
   PaginatedResultType,
   ResourceInstanceStatus,
 } from 'wiil-core-js';
-import { WiilAPIError, WiilValidationError } from '../../../../errors/WiilError';
+import { WiilAPIError } from '../../../../errors/WiilError';
 
 const BASE_URL = 'https://api.wiil.io/v1';
 const API_KEY = 'test-api-key';
@@ -326,7 +326,7 @@ describe('ResourceInstancesResource', () => {
           metadata: { timestamp: Date.now(), version: 'v1' },
         });
 
-      const result = await client.resourceInstances.getByStatus('available');
+      const result = await client.resourceInstances.getByStatus(ResourceInstanceStatus.AVAILABLE);
 
       expect(result.data).toHaveLength(2);
       expect(result.data.every(i => i.status === ResourceInstanceStatus.AVAILABLE)).toBe(true);
@@ -355,7 +355,7 @@ describe('ResourceInstancesResource', () => {
           metadata: { timestamp: Date.now(), version: 'v1' },
         });
 
-      const result = await client.resourceInstances.getByStatus('maintenance', {
+      const result = await client.resourceInstances.getByStatus(ResourceInstanceStatus.MAINTENANCE, {
         page: 1,
         pageSize: 10,
       });
@@ -401,6 +401,7 @@ describe('ResourceInstancesResource', () => {
 
       nock(BASE_URL)
         .get('/resource-instances/available')
+        .query({ resourceId: 'res_456' })
         .matchHeader('X-Wiil-Api-Key', API_KEY)
         .reply(200, {
           success: true,
@@ -408,7 +409,7 @@ describe('ResourceInstancesResource', () => {
           metadata: { timestamp: Date.now(), version: 'v1' },
         });
 
-      const result = await client.resourceInstances.getAvailable();
+      const result = await client.resourceInstances.getAvailable('res_456');
 
       expect(result.data).toHaveLength(2);
       expect(result.data.every(i => i.isAvailable === true)).toBe(true);
@@ -429,7 +430,7 @@ describe('ResourceInstancesResource', () => {
 
       nock(BASE_URL)
         .get('/resource-instances/available')
-        .query({ page: '3', pageSize: '20' })
+        .query({ resourceId: 'res_456', page: '3', pageSize: '20' })
         .matchHeader('X-Wiil-Api-Key', API_KEY)
         .reply(200, {
           success: true,
@@ -437,7 +438,7 @@ describe('ResourceInstancesResource', () => {
           metadata: { timestamp: Date.now(), version: 'v1' },
         });
 
-      const result = await client.resourceInstances.getAvailable({ page: 3, pageSize: 20 });
+      const result = await client.resourceInstances.getAvailable('res_456', { page: 3, pageSize: 20 });
 
       expect(result.meta.totalCount).toBe(100);
       expect(result.meta.hasNextPage).toBe(true);
@@ -531,7 +532,7 @@ describe('ResourceInstancesResource', () => {
       };
 
       nock(BASE_URL)
-        .patch('/resource-instances/ri_123/status', { status: 'occupied' })
+        .patch('/resource-instances/ri_123', { id: 'ri_123', status: 'occupied' })
         .matchHeader('X-Wiil-Api-Key', API_KEY)
         .reply(200, {
           success: true,
@@ -539,7 +540,7 @@ describe('ResourceInstancesResource', () => {
           metadata: { timestamp: Date.now(), version: 'v1' },
         });
 
-      const result = await client.resourceInstances.updateStatus('ri_123', 'occupied');
+      const result = await client.resourceInstances.updateStatus('ri_123', ResourceInstanceStatus.OCCUPIED);
 
       expect(result.status).toBe(ResourceInstanceStatus.OCCUPIED);
       expect(result.isAvailable).toBe(false);
@@ -557,7 +558,7 @@ describe('ResourceInstancesResource', () => {
       };
 
       nock(BASE_URL)
-        .patch('/resource-instances/ri_123/status', { status: 'maintenance' })
+        .patch('/resource-instances/ri_123', { id: 'ri_123', status: 'maintenance' })
         .matchHeader('X-Wiil-Api-Key', API_KEY)
         .reply(200, {
           success: true,
@@ -565,7 +566,7 @@ describe('ResourceInstancesResource', () => {
           metadata: { timestamp: Date.now(), version: 'v1' },
         });
 
-      const result = await client.resourceInstances.updateStatus('ri_123', 'maintenance');
+      const result = await client.resourceInstances.updateStatus('ri_123', ResourceInstanceStatus.MAINTENANCE);
 
       expect(result.status).toBe(ResourceInstanceStatus.MAINTENANCE);
     });
@@ -582,7 +583,7 @@ describe('ResourceInstancesResource', () => {
       };
 
       nock(BASE_URL)
-        .patch('/resource-instances/ri_123/status', { status: 'available' })
+        .patch('/resource-instances/ri_123', { id: 'ri_123', status: 'available' })
         .matchHeader('X-Wiil-Api-Key', API_KEY)
         .reply(200, {
           success: true,
@@ -590,7 +591,7 @@ describe('ResourceInstancesResource', () => {
           metadata: { timestamp: Date.now(), version: 'v1' },
         });
 
-      const result = await client.resourceInstances.updateStatus('ri_123', 'available');
+      const result = await client.resourceInstances.updateStatus('ri_123', ResourceInstanceStatus.AVAILABLE);
 
       expect(result.status).toBe(ResourceInstanceStatus.AVAILABLE);
       expect(result.isAvailable).toBe(true);
@@ -717,108 +718,6 @@ describe('ResourceInstancesResource', () => {
       expect(result.meta.page).toBe(5);
       expect(result.meta.pageSize).toBe(50);
       expect(result.meta.totalCount).toBe(250);
-    });
-  });
-
-  describe('createBatch', () => {
-    it('should create multiple resource instances in batch', async () => {
-      const input = [
-        {
-          resourceId: 'res_123',
-          name: 'Table 1',
-          code: 'T1',
-          status: ResourceInstanceStatus.AVAILABLE,
-          isAvailable: true,
-        },
-        {
-          resourceId: 'res_123',
-          name: 'Table 2',
-          code: 'T2',
-          status: ResourceInstanceStatus.AVAILABLE,
-          isAvailable: true,
-        },
-        {
-          resourceId: 'res_123',
-          name: 'Table 3',
-          code: 'T3',
-          status: ResourceInstanceStatus.AVAILABLE,
-          isAvailable: true,
-        },
-      ];
-
-      const mockInstances: ResourceInstance[] = [
-        {
-          id: 'ri_1',
-          resourceId: 'res_123',
-          name: 'Table 1',
-          code: 'T1',
-          status: ResourceInstanceStatus.AVAILABLE,
-          isAvailable: true,
-          createdAt: Date.now(),
-          updatedAt: Date.now(),
-        },
-        {
-          id: 'ri_2',
-          resourceId: 'res_123',
-          name: 'Table 2',
-          code: 'T2',
-          status: ResourceInstanceStatus.AVAILABLE,
-          isAvailable: true,
-          createdAt: Date.now(),
-          updatedAt: Date.now(),
-        },
-        {
-          id: 'ri_3',
-          resourceId: 'res_123',
-          name: 'Table 3',
-          code: 'T3',
-          status: ResourceInstanceStatus.AVAILABLE,
-          isAvailable: true,
-          createdAt: Date.now(),
-          updatedAt: Date.now(),
-        },
-      ];
-
-      const mockResponse: PaginatedResultType<ResourceInstance> = {
-        data: mockInstances,
-        meta: {
-          page: 1,
-          pageSize: 3,
-          totalCount: 3,
-          totalPages: 1,
-          hasNextPage: false,
-          hasPreviousPage: false,
-        },
-      };
-
-      nock(BASE_URL)
-        .post('/resource-instances/batch', input)
-        .matchHeader('X-Wiil-Api-Key', API_KEY)
-        .reply(200, {
-          success: true,
-          data: mockResponse,
-          metadata: { timestamp: Date.now(), version: 'v1' },
-        });
-
-      const result = await client.resourceInstances.createBatch(input);
-
-      expect(result.data).toHaveLength(3);
-      expect(result.data[0].name).toBe('Table 1');
-      expect(result.data[1].name).toBe('Table 2');
-      expect(result.data[2].name).toBe('Table 3');
-    });
-
-    it('should throw validation error when batch size exceeds limit', async () => {
-      const input = Array(101).fill({
-        resourceId: 'res_123',
-        name: 'Test Instance',
-        status: ResourceInstanceStatus.AVAILABLE,
-        isAvailable: true,
-      });
-
-      await expect(
-        client.resourceInstances.createBatch(input)
-      ).rejects.toThrow(WiilValidationError);
     });
   });
 });

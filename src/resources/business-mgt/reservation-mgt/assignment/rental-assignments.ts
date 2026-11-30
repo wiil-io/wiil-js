@@ -5,7 +5,6 @@
 
 import {
   RentalAssignment,
-  RentalAssignmentStatus,
   PaginatedResultType,
   PaginationRequest,
 } from 'wiil-core-js';
@@ -120,46 +119,17 @@ export class RentalAssignmentsResource {
     if (params?.page) queryParams.append('page', params.page.toString());
     if (params?.pageSize) queryParams.append('pageSize', params.pageSize.toString());
 
-    const path = `${this.resource_path}/by-rental-instance/${rentalInstanceId}${queryParams.toString() ? `?${queryParams.toString()}` : ''}`;
+    const path = `${this.resource_path}/by-rental/${rentalInstanceId}${queryParams.toString() ? `?${queryParams.toString()}` : ''}`;
 
     return this.http.get<PaginatedResultType<RentalAssignment>>(path);
   }
 
   /**
-   * Retrieves rental assignments by status.
+   * Retrieves rental assignments active within a time range.
    *
-   * @param status - Assignment status
-   * @param params - Optional pagination parameters
-   * @returns Promise resolving to paginated list of rental assignments
-   *
-   * @throws {@link WiilAPIError} - When the API returns an error
-   * @throws {@link WiilNetworkError} - When network communication fails
-   *
-   * @example
-   * ```typescript
-   * const activeAssignments = await client.rentalAssignments.getByStatus('assigned');
-   * console.log(`Found ${activeAssignments.meta.totalCount} active assignments`);
-   * ```
-   */
-  public async getByStatus(
-    status: RentalAssignmentStatus,
-    params?: Partial<PaginationRequest>
-  ): Promise<PaginatedResultType<RentalAssignment>> {
-    const queryParams = new URLSearchParams();
-    queryParams.append('status', status);
-
-    if (params?.page) queryParams.append('page', params.page.toString());
-    if (params?.pageSize) queryParams.append('pageSize', params.pageSize.toString());
-
-    const path = `${this.resource_path}/by-status?${queryParams.toString()}`;
-
-    return this.http.get<PaginatedResultType<RentalAssignment>>(path);
-  }
-
-  /**
-   * Retrieves active rental assignments.
-   *
-   * @param params - Optional pagination parameters
+   * @param startAt - Start of the range (epoch ms)
+   * @param endAt - End of the range (epoch ms)
+   * @param locationId - Optional business location filter
    * @returns Promise resolving to paginated list of active rental assignments
    *
    * @throws {@link WiilAPIError} - When the API returns an error
@@ -167,50 +137,24 @@ export class RentalAssignmentsResource {
    *
    * @example
    * ```typescript
-   * const activeAssignments = await client.rentalAssignments.getActive();
+   * const start = Date.now();
+   * const activeAssignments = await client.rentalAssignments.getActive(start, start + 24 * 60 * 60 * 1000);
    * console.log(`Found ${activeAssignments.meta.totalCount} active assignments`);
    * ```
    */
   public async getActive(
-    params?: Partial<PaginationRequest>
+    startAt: number,
+    endAt: number,
+    locationId?: string
   ): Promise<PaginatedResultType<RentalAssignment>> {
     const queryParams = new URLSearchParams();
+    queryParams.append('startAt', startAt.toString());
+    queryParams.append('endAt', endAt.toString());
+    if (locationId) queryParams.append('locationId', locationId);
 
-    if (params?.page) queryParams.append('page', params.page.toString());
-    if (params?.pageSize) queryParams.append('pageSize', params.pageSize.toString());
-
-    const path = `${this.resource_path}/active${queryParams.toString() ? `?${queryParams.toString()}` : ''}`;
-
-    return this.http.get<PaginatedResultType<RentalAssignment>>(path);
-  }
-
-  /**
-   * Retrieves rental assignments with damage reported.
-   *
-   * @param params - Optional pagination parameters
-   * @returns Promise resolving to paginated list of rental assignments with damage
-   *
-   * @throws {@link WiilAPIError} - When the API returns an error
-   * @throws {@link WiilNetworkError} - When network communication fails
-   *
-   * @example
-   * ```typescript
-   * const damaged = await client.rentalAssignments.getWithDamage();
-   * console.log(`Found ${damaged.meta.totalCount} assignments with damage reported`);
-   * ```
-   */
-  public async getWithDamage(
-    params?: Partial<PaginationRequest>
-  ): Promise<PaginatedResultType<RentalAssignment>> {
-    const queryParams = new URLSearchParams();
-    queryParams.append('damageReported', 'true');
-
-    if (params?.page) queryParams.append('page', params.page.toString());
-    if (params?.pageSize) queryParams.append('pageSize', params.pageSize.toString());
-
-    const path = `${this.resource_path}/with-damage?${queryParams.toString()}`;
-
-    return this.http.get<PaginatedResultType<RentalAssignment>>(path);
+    return this.http.get<PaginatedResultType<RentalAssignment>>(
+      `${this.resource_path}/active?${queryParams.toString()}`
+    );
   }
 
   /**

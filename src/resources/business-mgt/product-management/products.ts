@@ -99,11 +99,11 @@ export class ProductsResource {
   }
 
   public async getBySku(sku: string): Promise<BusinessProduct> {
-    return this.http.get<BusinessProduct>(`${this.resource_path}/products/by-sku/${sku}`);
+    return this.http.get<BusinessProduct>(`${this.resource_path}/products/by-sku/${encodeURIComponent(sku)}`);
   }
 
   public async getByBarcode(barcode: string): Promise<BusinessProduct> {
-    return this.http.get<BusinessProduct>(`${this.resource_path}/products/by-barcode/${barcode}`);
+    return this.http.get<BusinessProduct>(`${this.resource_path}/products/by-barcode/${encodeURIComponent(barcode)}`);
   }
 
   public async list(
@@ -211,7 +211,7 @@ export class ProductsResource {
    * Creates multiple products in a single batch request.
    *
    * @param data - Array of product data (maximum 100 items)
-   * @returns Promise resolving to paginated result of created products
+   * @returns Promise resolving to paginated result of created products, each with its variants
    *
    * @throws {@link WiilValidationError} - When input validation fails or batch limit exceeded
    * @throws {@link WiilAPIError} - When the API returns an error
@@ -219,7 +219,7 @@ export class ProductsResource {
    */
   public async createBatch(
     data: CreateBusinessProduct[]
-  ): Promise<PaginatedResultType<BusinessProduct>> {
+  ): Promise<PaginatedResultType<ProductDisplay>> {
     if (data.length > PRODUCT_BATCH_LIMIT) {
       throw new WiilValidationError(
         `Batch size exceeds maximum limit of ${PRODUCT_BATCH_LIMIT}`,
@@ -237,7 +237,7 @@ export class ProductsResource {
       }
     }
 
-    return this.http.post<CreateBusinessProduct[], PaginatedResultType<BusinessProduct>>(
+    return this.http.post<CreateBusinessProduct[], PaginatedResultType<ProductDisplay>>(
       `${this.resource_path}/products/batch`,
       data
     );

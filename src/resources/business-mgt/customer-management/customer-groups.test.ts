@@ -6,6 +6,7 @@ import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import nock from 'nock';
 import { WiilClient } from '../../../client/WiilClient';
 import { CustomerGroup, PaginatedResultType } from 'wiil-core-js';
+import { CreateCustomerGroupSchema } from 'wiil-core-js';
 import { WiilAPIError } from '../../../errors/WiilError';
 
 const BASE_URL = 'https://api.wiil.io/v1';
@@ -45,7 +46,7 @@ describe('CustomerGroupsResource', () => {
       };
 
       nock(BASE_URL)
-        .post('/customer-groups', input)
+        .post('/customer-groups', CreateCustomerGroupSchema.parse(input))
         .matchHeader('X-Wiil-Api-Key', API_KEY)
         .reply(200, {
           success: true,
@@ -80,7 +81,7 @@ describe('CustomerGroupsResource', () => {
       };
 
       nock(BASE_URL)
-        .post('/customer-groups', input)
+        .post('/customer-groups', CreateCustomerGroupSchema.parse(input))
         .matchHeader('X-Wiil-Api-Key', API_KEY)
         .reply(200, {
           success: true,

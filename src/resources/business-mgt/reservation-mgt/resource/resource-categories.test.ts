@@ -6,6 +6,7 @@ import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import nock from 'nock';
 import { WiilClient } from '../../../../client/WiilClient';
 import {
+  BusinessIntegrationProvider,
   ResourceCategory,
   PaginatedResultType,
   ResourceType,
@@ -76,8 +77,16 @@ describe('ResourceCategoriesResource', () => {
         description: 'Premium room category',
         resourceType: ResourceType.ROOM,
         channelMappings: [
-          { channelId: 'booking-com', externalCategoryId: 'bkng_deluxe_123' },
-          { channelId: 'expedia', externalCategoryId: 'exp_premium_456' },
+          {
+            businessIntegrationConfigurationId: 'bic_square',
+            businessIntegrationProvider: BusinessIntegrationProvider.SQUARE,
+            externalCategoryId: 'sq_cat_deluxe_123',
+          },
+          {
+            businessIntegrationConfigurationId: 'bic_clover',
+            businessIntegrationProvider: BusinessIntegrationProvider.CLOVER,
+            externalCategoryId: 'clv_cat_premium_456',
+          },
         ],
         isActive: true,
       };
@@ -88,8 +97,16 @@ describe('ResourceCategoriesResource', () => {
         description: 'Premium room category',
         resourceType: ResourceType.ROOM,
         channelMappings: [
-          { channelId: 'booking-com', externalCategoryId: 'bkng_deluxe_123' },
-          { channelId: 'expedia', externalCategoryId: 'exp_premium_456' },
+          {
+            businessIntegrationConfigurationId: 'bic_square',
+            businessIntegrationProvider: BusinessIntegrationProvider.SQUARE,
+            externalCategoryId: 'sq_cat_deluxe_123',
+          },
+          {
+            businessIntegrationConfigurationId: 'bic_clover',
+            businessIntegrationProvider: BusinessIntegrationProvider.CLOVER,
+            externalCategoryId: 'clv_cat_premium_456',
+          },
         ],
         isActive: true,
         createdAt: Date.now(),
@@ -109,13 +126,14 @@ describe('ResourceCategoriesResource', () => {
 
       expect(result.id).toBe('rc_456');
       expect(result.channelMappings).toHaveLength(2);
-      expect(result.channelMappings?.[0].channelId).toBe('booking-com');
+      expect(result.channelMappings?.[0].businessIntegrationProvider).toBe(BusinessIntegrationProvider.SQUARE);
+      expect(result.channelMappings?.[0].externalCategoryId).toBe('sq_cat_deluxe_123');
     });
 
     it('should create a resource category with metadata', async () => {
       const input = {
         name: 'Premium Rentals',
-        resourceType: ResourceType.RENTALS,
+        resourceType: ResourceType.RENTAL,
         isActive: true,
         metadata: {
           tier: 'premium',
@@ -127,7 +145,7 @@ describe('ResourceCategoriesResource', () => {
       const mockResponse: ResourceCategory = {
         id: 'rc_789',
         name: 'Premium Rentals',
-        resourceType: ResourceType.RENTALS,
+        resourceType: ResourceType.RENTAL,
         isActive: true,
         metadata: {
           tier: 'premium',
@@ -477,7 +495,7 @@ describe('ResourceCategoriesResource', () => {
         {
           id: 'rc_3',
           name: 'Category 3',
-          resourceType: ResourceType.RENTALS,
+          resourceType: ResourceType.RENTAL,
           isActive: false,
           createdAt: Date.now(),
           updatedAt: Date.now(),

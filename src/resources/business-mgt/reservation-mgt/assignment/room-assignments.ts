@@ -5,7 +5,6 @@
 
 import {
   RoomAssignment,
-  RoomAssignmentStatus,
   PaginatedResultType,
   PaginationRequest,
 } from 'wiil-core-js';
@@ -120,46 +119,17 @@ export class RoomAssignmentsResource {
     if (params?.page) queryParams.append('page', params.page.toString());
     if (params?.pageSize) queryParams.append('pageSize', params.pageSize.toString());
 
-    const path = `${this.resource_path}/by-room-instance/${roomInstanceId}${queryParams.toString() ? `?${queryParams.toString()}` : ''}`;
+    const path = `${this.resource_path}/by-room/${roomInstanceId}${queryParams.toString() ? `?${queryParams.toString()}` : ''}`;
 
     return this.http.get<PaginatedResultType<RoomAssignment>>(path);
   }
 
   /**
-   * Retrieves room assignments by status.
+   * Retrieves room assignments active within a check-in/check-out range.
    *
-   * @param status - Assignment status
-   * @param params - Optional pagination parameters
-   * @returns Promise resolving to paginated list of room assignments
-   *
-   * @throws {@link WiilAPIError} - When the API returns an error
-   * @throws {@link WiilNetworkError} - When network communication fails
-   *
-   * @example
-   * ```typescript
-   * const activeAssignments = await client.roomAssignments.getByStatus('assigned');
-   * console.log(`Found ${activeAssignments.meta.totalCount} active assignments`);
-   * ```
-   */
-  public async getByStatus(
-    status: RoomAssignmentStatus,
-    params?: Partial<PaginationRequest>
-  ): Promise<PaginatedResultType<RoomAssignment>> {
-    const queryParams = new URLSearchParams();
-    queryParams.append('status', status);
-
-    if (params?.page) queryParams.append('page', params.page.toString());
-    if (params?.pageSize) queryParams.append('pageSize', params.pageSize.toString());
-
-    const path = `${this.resource_path}/by-status?${queryParams.toString()}`;
-
-    return this.http.get<PaginatedResultType<RoomAssignment>>(path);
-  }
-
-  /**
-   * Retrieves active room assignments.
-   *
-   * @param params - Optional pagination parameters
+   * @param checkIn - Check-in timestamp of the range (epoch ms)
+   * @param checkOut - Check-out timestamp of the range (epoch ms)
+   * @param locationId - Optional business location filter
    * @returns Promise resolving to paginated list of active room assignments
    *
    * @throws {@link WiilAPIError} - When the API returns an error
@@ -167,21 +137,24 @@ export class RoomAssignmentsResource {
    *
    * @example
    * ```typescript
-   * const activeAssignments = await client.roomAssignments.getActive();
+   * const start = Date.now();
+   * const activeAssignments = await client.roomAssignments.getActive(start, start + 24 * 60 * 60 * 1000);
    * console.log(`Found ${activeAssignments.meta.totalCount} active assignments`);
    * ```
    */
   public async getActive(
-    params?: Partial<PaginationRequest>
+    checkIn: number,
+    checkOut: number,
+    locationId?: string
   ): Promise<PaginatedResultType<RoomAssignment>> {
     const queryParams = new URLSearchParams();
+    queryParams.append('checkIn', checkIn.toString());
+    queryParams.append('checkOut', checkOut.toString());
+    if (locationId) queryParams.append('locationId', locationId);
 
-    if (params?.page) queryParams.append('page', params.page.toString());
-    if (params?.pageSize) queryParams.append('pageSize', params.pageSize.toString());
-
-    const path = `${this.resource_path}/active${queryParams.toString() ? `?${queryParams.toString()}` : ''}`;
-
-    return this.http.get<PaginatedResultType<RoomAssignment>>(path);
+    return this.http.get<PaginatedResultType<RoomAssignment>>(
+      `${this.resource_path}/active?${queryParams.toString()}`
+    );
   }
 
   /**

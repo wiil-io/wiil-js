@@ -7,10 +7,17 @@ import {
   Resource,
   CreateResource,
   CreateResourceSchema,
+  CreateResourceCatalogBootstrapPlan,
+  CreateResourceCatalogBootstrapPlanSchema,
+  ResourceCatalogBootstrapResult,
   UpdateResource,
   UpdateResourceSchema,
+  ResourceType,
   PaginatedResultType,
   PaginationRequest,
+  RoomInventoryCalendar,
+  ReplaceRoomInventoryCalendar,
+  ReplaceRoomInventoryCalendarSchema,
 } from 'wiil-core-js';
 import { HttpClient } from '../../../../client/HttpClient';
 import { WiilValidationError } from '../../../../errors/WiilError';
@@ -22,9 +29,12 @@ const BATCH_LIMIT = 50;
  *
  * @remarks
  * Provides methods for creating, retrieving, updating, deleting, and listing
- * reservation resources. Reservation resources represent bookable items such as
- * tables, rooms, equipment, or staff that can be reserved by customers. Supports
- * filtering by resource type. All methods require proper authentication via API key.
+ * reservation resources. Reservation resources represent bookable tables, rooms,
+ * and rentals. Each resource type has its own capacity and pricing mode: tables use
+ * `range` capacity with `none` pricing, rooms use `occupancy` capacity with
+ * `dayOfWeek` pricing, and rentals use `single` capacity with `rentalHourly` or
+ * `rentalFixed` pricing. Supports filtering by resource type. All methods require
+ * proper authentication via API key.
  *
  * @example
  * ```typescript
@@ -32,17 +42,22 @@ const BATCH_LIMIT = 50;
  *
  * // Create a new reservation resource
  * const resource = await client.reservationResources.create({
+ *   resourceType: ResourceType.TABLE,
  *   name: 'Table 5',
- *   type: 'TABLE',
- *   capacity: 4,
- *   description: 'Window-side table for 4 guests'
+ *   description: 'Window-side table for 4 guests',
+ *   capacityConfig: { kind: 'range', min: 2, max: 4 },
+ *   pricing: { kind: 'none' },
+ *   isAvailable: true,
+ *   amenities: [],
+ *   checklistTemplate: [],
+ *   instances: []
  * });
  *
  * // Get a resource by ID
  * const resource = await client.reservationResources.get('resource_123');
  *
  * // Get resources by type
- * const tables = await client.reservationResources.getByType('TABLE', {
+ * const tables = await client.reservationResources.getByType(ResourceType.TABLE, {
  *   page: 1,
  *   pageSize: 20
  * });
@@ -50,7 +65,8 @@ const BATCH_LIMIT = 50;
  * // Update a resource
  * const updated = await client.reservationResources.update({
  *   id: 'resource_123',
- *   capacity: 6,
+ *   resourceType: ResourceType.TABLE,
+ *   capacityConfig: { kind: 'range', min: 2, max: 6 },
  *   description: 'Expanded table for 6 guests'
  * });
  *
@@ -79,6 +95,16 @@ export class ReservationResourcesResource {
     this.http = http;
   }
 
+  public async bootstrap(
+    plan: CreateResourceCatalogBootstrapPlan
+  ): Promise<ResourceCatalogBootstrapResult> {
+    const parsed = CreateResourceCatalogBootstrapPlanSchema.parse(plan);
+    return this.http.post<
+      CreateResourceCatalogBootstrapPlan,
+      ResourceCatalogBootstrapResult
+    >(`${this.resource_path}/bootstrap`, parsed, CreateResourceCatalogBootstrapPlanSchema);
+  }
+
   /**
    * Creates a new reservation resource.
    *
@@ -91,15 +117,25 @@ export class ReservationResourcesResource {
    *
    * @example
    * ```typescript
+   * // Non-table resources require at least one instance
    * const resource = await client.reservationResources.create({
-   *   name: 'Conference Room A',
-   *   type: 'ROOM',
-   *   capacity: 12,
-   *   description: 'Large conference room with projector',
-   *   metadata: {
-   *     floor: '2',
-   *     amenities: ['projector', 'whiteboard', 'video-conference']
-   *   }
+   *   resourceType: ResourceType.RENTAL,
+   *   name: 'Kayak',
+   *   capacityConfig: { kind: 'single', value: 1 },
+   *   pricing: {
+   *     kind: 'rentalHourly',
+   *     currency: 'USD',
+   *     pricePerHour: 25,
+   *     minimumDurationMinutes: 60,
+   *     incrementMinutes: 30
+   *   },
+   *   depositStrategy: ServiceDepositStrategy.FIXED,
+   *   depositValue: 100,
+   *   taxRuleIds: ['tax_rule_123'],
+   *   isAvailable: true,
+   *   amenities: [],
+   *   checklistTemplate: [],
+   *   instances: [{ name: 'Kayak #1', status: ResourceInstanceStatus.AVAILABLE, isAvailable: true }]
    * });
    * console.log('Created resource:', resource.id);
    * ```
@@ -125,7 +161,7 @@ export class ReservationResourcesResource {
    * ```typescript
    * const resource = await client.reservationResources.get('resource_123');
    * console.log('Resource:', resource.name);
-   * console.log('Type:', resource.type);
+   * console.log('Type:', resource.resourceType);
    * console.log('Capacity:', resource.capacity);
    * ```
    */
@@ -136,7 +172,7 @@ export class ReservationResourcesResource {
   /**
    * Retrieves reservation resources by type.
    *
-   * @param type - Resource type (e.g., 'TABLE', 'ROOM', 'EQUIPMENT', 'STAFF')
+   * @param type - Resource type
    * @param params - Optional pagination parameters
    * @returns Promise resolving to paginated list of resources
    *
@@ -145,19 +181,19 @@ export class ReservationResourcesResource {
    *
    * @example
    * ```typescript
-   * const tables = await client.reservationResources.getByType('TABLE', {
+   * const tables = await client.reservationResources.getByType(ResourceType.TABLE, {
    *   page: 1,
    *   pageSize: 50
    * });
    *
    * console.log(`Found ${tables.meta.totalCount} tables`);
    * tables.data.forEach(table => {
-   *   console.log(`- ${table.name} (capacity: ${table.capacity})`);
+   *   console.log(`- ${table.name}`);
    * });
    * ```
    */
   public async getByType(
-    type: string,
+    type: ResourceType,
     params?: Partial<PaginationRequest>
   ): Promise<PaginatedResultType<Resource>> {
     const queryParams = new URLSearchParams();
@@ -182,14 +218,14 @@ export class ReservationResourcesResource {
    *
    * @example
    * ```typescript
+   * // Send resourceType with capacityConfig or pricing so the mode rules apply
    * const updated = await client.reservationResources.update({
    *   id: 'resource_123',
-   *   name: 'Table 5 (Premium)',
-   *   capacity: 6,
-   *   metadata: {
-   *     updatedBy: 'admin-user',
-   *     isPremium: true
-   *   }
+   *   resourceType: ResourceType.RENTAL,
+   *   name: 'Kayak (Premium)',
+   *   depositStrategy: ServiceDepositStrategy.PERCENTAGE,
+   *   depositValue: 20,
+   *   taxRuleIds: ['tax_rule_123']
    * });
    * console.log('Updated resource:', updated.name);
    * ```
@@ -250,7 +286,7 @@ export class ReservationResourcesResource {
    * console.log(`Found ${page2.meta.totalCount} resources`);
    * console.log(`Page ${page2.meta.page} of ${page2.meta.totalPages}`);
    * page2.data.forEach(resource => {
-   *   console.log(`- ${resource.name} (${resource.type}): ${resource.capacity} capacity`);
+   *   console.log(`- ${resource.name} (${resource.resourceType})`);
    * });
    * ```
    */
@@ -280,8 +316,8 @@ export class ReservationResourcesResource {
    * @example
    * ```typescript
    * const resources = await client.reservationResources.createBatch([
-   *   { name: 'Table 1', type: 'TABLE', capacity: 4 },
-   *   { name: 'Table 2', type: 'TABLE', capacity: 6 }
+   *   { resourceType: ResourceType.TABLE, name: 'Table 1', capacityConfig: { kind: 'range', min: 1, max: 4 }, ... },
+   *   { resourceType: ResourceType.TABLE, name: 'Table 2', capacityConfig: { kind: 'range', min: 2, max: 6 }, ... }
    * ]);
    * console.log(`Created ${resources.data.length} resources`);
    * ```
@@ -309,6 +345,31 @@ export class ReservationResourcesResource {
     return this.http.post<CreateResource[], PaginatedResultType<Resource>>(
       `${this.resource_path}/batch`,
       data
+    );
+  }
+
+  public async getInventoryCalendar(
+    resourceId: string,
+    start: string,
+    end: string
+  ): Promise<PaginatedResultType<RoomInventoryCalendar>> {
+    const query = new URLSearchParams({ start, end }).toString();
+    return this.http.get<PaginatedResultType<RoomInventoryCalendar>>(
+      `${this.resource_path}/${resourceId}/inventory-calendar?${query}`
+    );
+  }
+
+  public async replaceInventoryCalendar(
+    resourceId: string,
+    start: string,
+    end: string,
+    entries: ReplaceRoomInventoryCalendar
+  ): Promise<RoomInventoryCalendar[]> {
+    const parsed = ReplaceRoomInventoryCalendarSchema.parse(entries);
+    return this.http.put<ReplaceRoomInventoryCalendar, RoomInventoryCalendar[]>(
+      `${this.resource_path}/${resourceId}/inventory-calendar?${new URLSearchParams({ start, end }).toString()}`,
+      parsed,
+      ReplaceRoomInventoryCalendarSchema
     );
   }
 }

@@ -26,16 +26,18 @@ One SDK, one pattern, three channels. Learn it once:
 
 ```typescript
 // Email
-await client.outboundEmails.create({ to: [...], templateId, templateVariables });
+await client.outboundEmails.create({ to: [{ email }], subject, bodyHtml, templateId, variables });
 
 // SMS
-await client.outboundSms.create({ to, templateId, templateVariables });
+await client.outboundSms.create({ to, body, templateId, variables });
 
 // Voice Call
-await client.outboundCalls.create({ to, agentConfigurationId });
+await client.outboundCalls.create({ to, agentConfigurationId, scheduleType: ScheduleType.IMMEDIATE });
 ```
 
 Same structure. Same error handling. Same status tracking. Your code stays clean regardless of channel.
+
+Required fields: email needs `to`, `subject` and `bodyHtml` (also when using a template); SMS needs `to` and `body`; a call needs `to`, `scheduleType` and one caller source (`from`, `phoneConfigurationId` or `agentConfigurationId`). `variables` fills `{{placeholders}}`; `scheduledAt` is a Unix timestamp in milliseconds.
 
 ### Centralized Template Management
 
@@ -48,11 +50,12 @@ Templates live in the platform, not your codebase:
 
 ```typescript
 // Create once
-await client.outboundTemplates.createEmailTemplate({
+const template = await client.outboundTemplates.createEmailTemplate({
   name: 'Order Shipped',
   code: 'order_shipped',
+  channel: OutboundTemplateChannel.EMAIL,
   subjectTemplate: 'Your order #{{orderNumber}} is on the way',
-  bodyHtmlTemplate: '<h1>{{customerName}}, your order shipped!</h1>...',
+  bodyHtmlTemplate: '<h1>{{customerName}}, your order shipped!</h1>',
   variables: [
     { key: 'customerName', required: true },
     { key: 'orderNumber', required: true },
@@ -62,8 +65,10 @@ await client.outboundTemplates.createEmailTemplate({
 // Use everywhere
 await client.outboundEmails.create({
   to: [{ email: customer.email }],
-  templateId: 'order_shipped',
-  templateVariables: { customerName: 'Jane', orderNumber: 'ORD-5521' },
+  templateId: template.id,
+  subject: template.subjectTemplate,
+  bodyHtml: template.bodyHtmlTemplate,
+  variables: { customerName: 'Jane', orderNumber: 'ORD-5521' },
 });
 ```
 
@@ -86,16 +91,37 @@ You call `.create()`. The platform ensures it arrives.
 
 ## Use Cases
 
+The examples below send from templates. `templateId` takes a template ID, and requests still need their content fields (`subject` + `bodyHtml`, or `body`), so these two helpers resolve a template code to a channel-typed template:
+
+```typescript
+import { OutboundTemplateChannel, ScheduleType } from 'wiil-core-js';
+
+async function emailTemplate(code: string) {
+  const template = await client.outboundTemplates.getByCode(code);
+  if (template.channel !== OutboundTemplateChannel.EMAIL) throw new Error(`${code} is not an email template`);
+  return template;
+}
+
+async function smsTemplate(code: string) {
+  const template = await client.outboundTemplates.getByCode(code);
+  if (template.channel !== OutboundTemplateChannel.SMS) throw new Error(`${code} is not an SMS template`);
+  return template;
+}
+```
+
 ### Transactional Notifications
 
 High-reliability, time-sensitive messages triggered by user actions:
 
 ```typescript
 // Order confirmation — immediate
+const confirmation = await emailTemplate('order_confirmation');
 await client.outboundEmails.create({
   to: [{ email: order.customerEmail }],
-  templateId: 'order_confirmation',
-  templateVariables: {
+  templateId: confirmation.id,
+  subject: confirmation.subjectTemplate,
+  bodyHtml: confirmation.bodyHtmlTemplate,
+  variables: {
     orderNumber: order.id,
     total: order.total,
     items: order.items.map(i => i.name).join(', '),
@@ -103,11 +129,13 @@ await client.outboundEmails.create({
 });
 
 // Shipping update — with tracking
+const shipping = await smsTemplate('shipping_update');
 await client.outboundSms.create({
   to: order.customerPhone,
   from: businessPhone,
-  templateId: 'shipping_update',
-  templateVariables: {
+  templateId: shipping.id,
+  body: shipping.bodyTemplate,
+  variables: {
     trackingUrl: shipment.trackingUrl,
   },
 });
@@ -118,16 +146,19 @@ await client.outboundSms.create({
 Reduce no-shows with automated multi-channel reminders:
 
 ```typescript
-// 24-hour reminder via SMS
+// 24-hour reminder via SMS (appointment.startsAt is Unix milliseconds)
+const reminder = await smsTemplate('appointment_reminder_24h');
 await client.outboundSms.create({
   to: appointment.customerPhone,
   from: businessPhone,
-  templateId: 'appointment_reminder_24h',
-  templateVariables: {
+  templateId: reminder.id,
+  body: reminder.bodyTemplate,
+  variables: {
     serviceName: appointment.serviceName,
     dateTime: formatDateTime(appointment.startsAt),
     location: appointment.location,
   },
+  scheduledAt: appointment.startsAt - (24 * 60 * 60 * 1000), // 24 hours before
 });
 
 // Same-day confirmation call
@@ -135,7 +166,7 @@ await client.outboundCalls.create({
   to: appointment.customerPhone,
   from: businessPhone,
   agentConfigurationId: 'appointment_confirmation_agent',
-  scheduleType: 'scheduled',
+  scheduleType: ScheduleType.SCHEDULED,
   scheduledAt: appointment.startsAt - (2 * 60 * 60 * 1000), // 2 hours before
 });
 ```
@@ -146,12 +177,14 @@ Two-factor authentication without third-party dependencies:
 
 ```typescript
 const code = generateVerificationCode();
+const verification = await smsTemplate('verification_code');
 
 await client.outboundSms.create({
   to: user.phone,
   from: businessPhone,
-  templateId: 'verification_code',
-  templateVariables: { code },
+  templateId: verification.id,
+  body: verification.bodyTemplate,
+  variables: { code },
 });
 
 // Template: "Your verification code is {{code}}. Valid for 10 minutes."
@@ -163,10 +196,13 @@ Multi-channel confirmation for bookings:
 
 ```typescript
 // Email with full details
+const confirmedEmail = await emailTemplate('reservation_confirmed');
 await client.outboundEmails.create({
   to: [{ email: guest.email, name: guest.name }],
-  templateId: 'reservation_confirmed',
-  templateVariables: {
+  templateId: confirmedEmail.id,
+  subject: confirmedEmail.subjectTemplate,
+  bodyHtml: confirmedEmail.bodyHtmlTemplate,
+  variables: {
     guestName: guest.name,
     checkIn: reservation.checkIn,
     checkOut: reservation.checkOut,
@@ -176,11 +212,13 @@ await client.outboundEmails.create({
 });
 
 // SMS with essential info
+const confirmedSms = await smsTemplate('reservation_confirmed_sms');
 await client.outboundSms.create({
   to: guest.phone,
   from: businessPhone,
-  templateId: 'reservation_confirmed_sms',
-  templateVariables: {
+  templateId: confirmedSms.id,
+  body: confirmedSms.bodyTemplate,
+  variables: {
     confirmationCode: reservation.code,
     checkIn: reservation.checkIn,
   },
@@ -197,8 +235,8 @@ await client.outboundCalls.create({
   to: customer.phone,
   from: businessPhone,
   agentConfigurationId: 'satisfaction_survey_agent',
-  scheduleType: 'scheduled',
-  scheduledAt: serviceCompletedAt + (24 * 60 * 60), // Next day (seconds)
+  scheduleType: ScheduleType.SCHEDULED,
+  scheduledAt: serviceCompletedAt + (24 * 60 * 60 * 1000), // Next day (milliseconds)
   maxDuration: 300, // 5 minutes
   maxRetries: 2,
 });
@@ -256,11 +294,11 @@ await client.outboundCalls.create({
 
 ```typescript
 import { WiilClient } from 'wiil-js';
-import { 
+import {
   OutboundTemplateChannel,
   CallRequestStatus,
   EmailStatus,
-  SmsStatus 
+  ScheduleType,
 } from 'wiil-core-js';
 
 const client = new WiilClient({ apiKey: process.env.WIIL_API_KEY! });
@@ -298,7 +336,7 @@ const template = await client.outboundTemplates.createEmailTemplate({
 const template = await client.outboundTemplates.createSmsTemplate({
   name: 'Verification Code',
   code: 'verify',
-  channel: 'SMS',
+  channel: OutboundTemplateChannel.SMS,
   bodyTemplate: 'Your {{companyName}} code is {{code}}. Valid for 10 minutes.',
   variables: [
     { key: 'code', required: true },
@@ -307,22 +345,43 @@ const template = await client.outboundTemplates.createSmsTemplate({
 });
 ```
 
+#### WhatsApp Template Creation
+
+```typescript
+const template = await client.outboundTemplates.createWhatsappTemplate({
+  name: 'Shipping Update',
+  code: 'shipping_update_whatsapp',
+  channel: OutboundTemplateChannel.WHATSAPP,
+  bodyTemplate: 'Your order {{orderNumber}} has shipped! Track: {{trackingUrl}}',
+  variables: [
+    { key: 'orderNumber', required: true },
+    { key: 'trackingUrl', required: true },
+  ],
+  tags: ['shipping'],
+});
+```
+
+Templates are created active (`isActive` defaults to `true`); `tags` and `variables` default to `[]`.
+
 #### Template Operations
 
 ```typescript
 // Get by ID
-const template = await client.outboundTemplates.get('template_123');
+const byId = await client.outboundTemplates.get('template_123');
 
 // Get by code (useful for deployment-independent references)
 const template = await client.outboundTemplates.getByCode('welcome');
 
-// Get all templates for a channel
+// Get templates for a channel (paginated: { data, meta })
 const emailTemplates = await client.outboundTemplates.getByChannel(
   OutboundTemplateChannel.EMAIL
 );
 
-// List all templates
-const all = await client.outboundTemplates.list();
+// Get templates by tags (paginated)
+const shippingTemplates = await client.outboundTemplates.getByTags(['shipping']);
+
+// List all templates (paginated)
+const all = await client.outboundTemplates.list({ page: 1, pageSize: 20 });
 
 // Update email template
 await client.outboundTemplates.updateEmailTemplate({
@@ -330,22 +389,27 @@ await client.outboundTemplates.updateEmailTemplate({
   subjectTemplate: 'Updated: Welcome to {{companyName}}!',
 });
 
-// Update SMS template
+// Update SMS / WhatsApp template
 await client.outboundTemplates.updateSmsTemplate({
-  id: template.id,
+  id: 'sms_template_123',
   bodyTemplate: 'Your code: {{code}}. Expires in 5 min.',
+});
+await client.outboundTemplates.updateWhatsappTemplate({
+  id: 'whatsapp_template_123',
+  bodyTemplate: 'Order {{orderNumber}} shipped: {{trackingUrl}}',
 });
 
 // Activate/deactivate (inactive templates cannot be used)
-await client.outboundTemplates.activate(template.id);
 await client.outboundTemplates.deactivate(template.id);
+await client.outboundTemplates.activate(template.id);
 
-// Preview with test data
-const preview = await client.outboundTemplates.render(template.id, {
+// Preview: render(templateId, customerId, variables?)
+// customerId resolves customer-scoped variables; variables fills the rest
+const preview = await client.outboundTemplates.render(template.id, 'customer_123', {
   firstName: 'Test',
   companyName: 'Acme Corp',
 });
-console.log(preview.subject, preview.bodyHtml);
+console.log(preview.subject, preview.bodyHtml); // email; SMS/WhatsApp render `body`
 
 // Delete
 await client.outboundTemplates.delete(template.id);
@@ -358,10 +422,15 @@ await client.outboundTemplates.delete(template.id);
 #### Send with Template
 
 ```typescript
+const template = await client.outboundTemplates.getByCode('order_confirmation');
+if (template.channel !== OutboundTemplateChannel.EMAIL) throw new Error('Not an email template');
+
 const result = await client.outboundEmails.create({
   to: [{ email: 'customer@example.com', name: 'Jane Doe' }],
-  templateId: 'order_confirmation',
-  templateVariables: {
+  templateId: template.id,
+  subject: template.subjectTemplate,    // subject and bodyHtml are always required
+  bodyHtml: template.bodyHtmlTemplate,
+  variables: {
     customerName: 'Jane',
     orderNumber: 'ORD-12345',
     total: '149.99',
@@ -391,10 +460,26 @@ const result = await client.outboundEmails.create({
   ],
   cc: [{ email: 'manager@example.com' }],
   bcc: [{ email: 'archive@example.com' }],
-  templateId: 'team_update',
-  templateVariables: { ... },
+  subject: 'Team update for {{week}}',
+  bodyHtml: '<p>Here is the team update for {{week}}.</p>',
+  variables: { week: 'June 23' },
 });
 ```
+
+#### Batch Send
+
+Up to 50 requests per call. Every item is validated before sending (a `WiilValidationError` is thrown for an invalid item or more than 50); the platform then creates each item independently:
+
+```typescript
+const batch = await client.outboundEmails.createBatch([
+  { to: [{ email: 'alice@example.com' }], subject: 'Hello', bodyHtml: '<p>Hi Alice!</p>' },
+  { to: [{ email: 'bob@example.com' }], subject: 'Hello', bodyHtml: '<p>Hi Bob!</p>' },
+]);
+console.log(`Created ${batch.created.length}, failed ${batch.failed.length}`);
+batch.failed.forEach(({ index, error }) => console.log(`Item ${index}: ${error}`));
+```
+
+`outboundSms.createBatch()` and `outboundCalls.createBatch()` work the same way.
 
 #### Email Operations
 
@@ -402,28 +487,18 @@ const result = await client.outboundEmails.create({
 // Get by ID
 const email = await client.outboundEmails.get('email_123');
 
-// Query by status
-const queued = await client.outboundEmails.getByStatus(EmailStatus.QUEUED);
-const sent = await client.outboundEmails.getByStatus(EmailStatus.SENT);
+// Query by status (paginated: { data, meta })
+const pending = await client.outboundEmails.getByStatus(EmailStatus.PENDING);
+const sent = await client.outboundEmails.getByStatus(EmailStatus.SENT, { page: 1, pageSize: 50 });
 
 // Query by template
 const fromTemplate = await client.outboundEmails.getByTemplate('template_123');
 
-// Query by date range (UTC seconds)
-const nowSec = Math.floor(Date.now() / 1000);
-const recent = await client.outboundEmails.getByDateRange(
-  nowSec - (7 * 24 * 60 * 60), // 7 days ago
-  nowSec
-);
-
-// List all
-const all = await client.outboundEmails.list();
+// List all (paginated)
+const all = await client.outboundEmails.list({ page: 1, pageSize: 20 });
 
 // Update (before sending)
 await client.outboundEmails.update({ id: email.id, subject: 'Updated subject' });
-
-// Cancel (if still queued)
-await client.outboundEmails.cancel(email.id, 'Content needs revision');
 
 // Delete
 await client.outboundEmails.delete(email.id);
@@ -436,11 +511,15 @@ await client.outboundEmails.delete(email.id);
 #### Send with Template
 
 ```typescript
+const template = await client.outboundTemplates.getByCode('verification_code');
+if (template.channel !== OutboundTemplateChannel.SMS) throw new Error('Not an SMS template');
+
 const result = await client.outboundSms.create({
   to: '+14155551234',
   from: '+14155555678',
-  templateId: 'verification_code',
-  templateVariables: { code: '847291' },
+  templateId: template.id,
+  body: template.bodyTemplate, // body is always required
+  variables: { code: '847291' },
 });
 ```
 
@@ -461,26 +540,18 @@ const result = await client.outboundSms.create({
 // Get by ID
 const sms = await client.outboundSms.get('sms_123');
 
-// Query by status
-const queued = await client.outboundSms.getByStatus(SmsStatus.QUEUED);
-
-// Query by recipient
-const toNumber = await client.outboundSms.getByRecipient('+14155551234');
+// Query by status (SMS requests use the CallRequestStatus lifecycle; paginated)
+const pending = await client.outboundSms.getByStatus(CallRequestStatus.PENDING);
+const failed = await client.outboundSms.getByStatus(CallRequestStatus.FAILED);
 
 // Query by template
 const fromTemplate = await client.outboundSms.getByTemplate('template_123');
 
-// Query by date range
-const recent = await client.outboundSms.getByDateRange(startDate, endDate);
-
-// List all
-const all = await client.outboundSms.list();
+// List all (paginated)
+const all = await client.outboundSms.list({ page: 1, pageSize: 20 });
 
 // Update (before sending)
 await client.outboundSms.update({ id: sms.id, body: 'Updated message' });
-
-// Cancel (if still queued)
-await client.outboundSms.cancel(sms.id, 'Wrong recipient');
 
 // Delete
 await client.outboundSms.delete(sms.id);
@@ -497,7 +568,7 @@ const result = await client.outboundCalls.create({
   to: '+14155551234',
   from: '+14155555678',
   agentConfigurationId: 'support_agent',
-  scheduleType: 'immediate',
+  scheduleType: ScheduleType.IMMEDIATE,
   maxDuration: 300, // 5 minutes
   maxRetries: 2,
 });
@@ -510,8 +581,8 @@ const result = await client.outboundCalls.create({
   to: '+14155551234',
   from: '+14155555678',
   agentConfigurationId: 'survey_agent',
-  scheduleType: 'scheduled',
-  scheduledAt: Math.floor(Date.now() / 1000) + (2 * 60 * 60), // 2 hours from now
+  scheduleType: ScheduleType.SCHEDULED,
+  scheduledAt: Date.now() + (2 * 60 * 60 * 1000), // 2 hours from now (Unix milliseconds)
   maxDuration: 600,
   maxRetries: 3,
 });
@@ -526,24 +597,25 @@ const call = await client.outboundCalls.get('call_123');
 // Query by agent
 const agentCalls = await client.outboundCalls.getByAgent('agent_config_123');
 
-// Query by status
+// Query by status (paginated: { data, meta })
 const pending = await client.outboundCalls.getByStatus(CallRequestStatus.PENDING);
 const completed = await client.outboundCalls.getByStatus(CallRequestStatus.COMPLETED);
 
-// Query by date range
-const recent = await client.outboundCalls.getByDateRange(startDate, endDate);
-
-// List all
-const all = await client.outboundCalls.list();
+// List all (paginated)
+const all = await client.outboundCalls.list({ page: 1, pageSize: 20 });
 
 // Update (reschedule)
 await client.outboundCalls.update({
   id: call.id,
-  scheduledAt: newTime,
+  scheduleType: ScheduleType.SCHEDULED,
+  scheduledAt: Date.now() + (4 * 60 * 60 * 1000), // 4 hours from now
 });
 
-// Cancel
-await client.outboundCalls.cancel(call.id, 'Customer requested cancellation');
+// Set status directly
+await client.outboundCalls.updateStatus(call.id, CallRequestStatus.SCHEDULED);
+
+// Cancel (returns the cancelled call request)
+const cancelled = await client.outboundCalls.cancel(call.id);
 
 // Delete
 await client.outboundCalls.delete(call.id);
@@ -554,42 +626,48 @@ await client.outboundCalls.delete(call.id);
 ### Status Enums
 
 ```typescript
-import { 
+import {
   OutboundTemplateChannel,
   CallRequestStatus,
   EmailStatus,
-  SmsStatus 
+  ScheduleType,
 } from 'wiil-core-js';
 
-// Template channels
+// Template channels ('EMAIL', 'SMS', 'WHATSAPP')
 OutboundTemplateChannel.EMAIL
 OutboundTemplateChannel.SMS
+OutboundTemplateChannel.WHATSAPP
 
-// Call statuses
-CallRequestStatus.PENDING
-CallRequestStatus.SCHEDULED
-CallRequestStatus.IN_PROGRESS
-CallRequestStatus.COMPLETED
-CallRequestStatus.FAILED
-CallRequestStatus.CANCELLED
+// Call schedule types ('immediate', 'scheduled', 'recurring')
+ScheduleType.IMMEDIATE
+ScheduleType.SCHEDULED
+ScheduleType.RECURRING
 
-// Email statuses
-EmailStatus.QUEUED
-EmailStatus.SENDING
-EmailStatus.SENT
-EmailStatus.DELIVERED
-EmailStatus.FAILED
-EmailStatus.BOUNCED
-EmailStatus.CANCELLED
+// Call AND SMS request statuses (default: 'pending')
+CallRequestStatus.PENDING       // 'pending'
+CallRequestStatus.SCHEDULED     // 'scheduled'
+CallRequestStatus.IN_PROGRESS   // 'in_progress'
+CallRequestStatus.COMPLETED     // 'completed'
+CallRequestStatus.FAILED        // 'failed'
+CallRequestStatus.CANCELLED     // 'cancelled'
 
-// SMS statuses
-SmsStatus.QUEUED
-SmsStatus.SENDING
-SmsStatus.SENT
-SmsStatus.DELIVERED
-SmsStatus.FAILED
-SmsStatus.CANCELLED
+// Email statuses (default: 'pending')
+EmailStatus.PENDING             // 'pending'
+EmailStatus.SCHEDULED           // 'scheduled'
+EmailStatus.IN_PROGRESS         // 'in_progress'
+EmailStatus.QUEUED              // 'queued'
+EmailStatus.SENT                // 'sent'
+EmailStatus.RECEIVED            // 'received' (inbound email)
+EmailStatus.DELIVERED           // 'delivered'
+EmailStatus.OPENED              // 'opened'
+EmailStatus.CLICKED             // 'clicked'
+EmailStatus.BOUNCED             // 'bounced'
+EmailStatus.FAILED              // 'failed'
+EmailStatus.COMPLAINED          // 'complained'
+EmailStatus.CANCELLED           // 'cancelled'
 ```
+
+`SmsRequest.status` is a `CallRequestStatus`, so query SMS with `outboundSms.getByStatus(CallRequestStatus.…)`. (`wiil-core-js` also exports a `SmsStatus` enum, but SMS requests do not use it.)
 
 ---
 
@@ -599,10 +677,20 @@ SmsStatus.CANCELLED
 import { WiilClient } from 'wiil-js';
 import { OutboundTemplateChannel } from 'wiil-core-js';
 
-async function initializeNotificationSystem() {
-  const client = new WiilClient({ apiKey: process.env.WIIL_API_KEY! });
+const client = new WiilClient({ apiKey: process.env.WIIL_API_KEY! });
+const BUSINESS_PHONE = '+14155555678';
 
-  // 1. Create your template library
+interface Order {
+  id: string;
+  total: number;
+  customer: { name: string; email: string; phone: string };
+}
+interface Shipment {
+  trackingUrl: string;
+}
+
+async function initializeNotificationSystem() {
+  // 1. Create your template library (templates are created active)
   const templates = {
     orderConfirmation: await client.outboundTemplates.createEmailTemplate({
       name: 'Order Confirmation',
@@ -612,7 +700,7 @@ async function initializeNotificationSystem() {
       bodyHtmlTemplate: `
         <h1>Thank you, {{customerName}}!</h1>
         <p>Your order #{{orderNumber}} is confirmed.</p>
-        <p><strong>Total:</strong> ${{total}}</p>
+        <p><strong>Total:</strong> \${{total}}</p>
       `,
       bodyTextTemplate: 'Order #{{orderNumber}} confirmed. Total: ${{total}}',
       variables: [
@@ -625,7 +713,7 @@ async function initializeNotificationSystem() {
     shippingUpdate: await client.outboundTemplates.createSmsTemplate({
       name: 'Shipping Update',
       code: 'shipping_update',
-      channel: 'SMS',
+      channel: OutboundTemplateChannel.SMS,
       bodyTemplate: 'Your order #{{orderNumber}} shipped! Track: {{trackingUrl}}',
       variables: [
         { key: 'orderNumber', required: true },
@@ -636,28 +724,40 @@ async function initializeNotificationSystem() {
     verificationCode: await client.outboundTemplates.createSmsTemplate({
       name: 'Verification Code',
       code: 'verification',
-      channel: 'SMS',
+      channel: OutboundTemplateChannel.SMS,
       bodyTemplate: 'Your code is {{code}}. Valid for 10 minutes.',
       variables: [{ key: 'code', required: true }],
     }),
   };
 
-  // 2. Activate all templates
-  await Promise.all(
-    Object.values(templates).map(t => client.outboundTemplates.activate(t.id))
-  );
-
   console.log('Notification system initialized');
   return templates;
+}
+
+// 2. Resolve template codes at send time (IDs differ per environment)
+async function emailTemplate(code: string) {
+  const template = await client.outboundTemplates.getByCode(code);
+  if (template.channel !== OutboundTemplateChannel.EMAIL) throw new Error(`${code} is not an email template`);
+  return template;
+}
+
+async function smsTemplate(code: string) {
+  const template = await client.outboundTemplates.getByCode(code);
+  if (template.channel !== OutboundTemplateChannel.SMS) throw new Error(`${code} is not an SMS template`);
+  return template;
 }
 
 // Usage in your application
 async function onOrderPlaced(order: Order) {
   // Email confirmation
+  const template = await emailTemplate('order_confirmation');
   await client.outboundEmails.create({
     to: [{ email: order.customer.email, name: order.customer.name }],
-    templateId: 'order_confirmation',
-    templateVariables: {
+    templateId: template.id,
+    subject: template.subjectTemplate,
+    bodyHtml: template.bodyHtmlTemplate,
+    bodyText: template.bodyTextTemplate ?? undefined,
+    variables: {
       customerName: order.customer.name,
       orderNumber: order.id,
       total: order.total.toFixed(2),
@@ -667,11 +767,13 @@ async function onOrderPlaced(order: Order) {
 
 async function onOrderShipped(order: Order, shipment: Shipment) {
   // SMS notification
+  const template = await smsTemplate('shipping_update');
   await client.outboundSms.create({
     to: order.customer.phone,
     from: BUSINESS_PHONE,
-    templateId: 'shipping_update',
-    templateVariables: {
+    templateId: template.id,
+    body: template.bodyTemplate,
+    variables: {
       orderNumber: order.id,
       trackingUrl: shipment.trackingUrl,
     },
@@ -679,11 +781,13 @@ async function onOrderShipped(order: Order, shipment: Shipment) {
 }
 
 async function sendVerificationCode(phone: string, code: string) {
+  const template = await smsTemplate('verification');
   await client.outboundSms.create({
     to: phone,
     from: BUSINESS_PHONE,
-    templateId: 'verification',
-    templateVariables: { code },
+    templateId: template.id,
+    body: template.bodyTemplate,
+    variables: { code },
   });
 }
 ```
@@ -702,19 +806,29 @@ templateId: 'tmpl_abc123'
 
 // Robust — code is consistent
 const template = await client.outboundTemplates.getByCode('order_confirmation');
-await client.outboundEmails.create({ templateId: template.id, ... });
+if (template.channel === OutboundTemplateChannel.EMAIL) {
+  await client.outboundEmails.create({
+    to: [{ email: 'customer@example.com' }],
+    templateId: template.id,
+    subject: template.subjectTemplate,
+    bodyHtml: template.bodyHtmlTemplate,
+    variables: { customerName: 'Jane', orderNumber: 'ORD-12345', total: '149.99' },
+  });
+}
 ```
 
 ### Validate Templates Before Go-Live
 
 ```typescript
-const preview = await client.outboundTemplates.render('order_confirmation', {
+// render() takes the template ID (not the code) and a customer ID
+const template = await client.outboundTemplates.getByCode('order_confirmation');
+const preview = await client.outboundTemplates.render(template.id, 'test_customer_id', {
   customerName: 'Test User',
   orderNumber: 'TEST-001',
   total: '99.99',
 });
 
-// Verify output before activating
+// Verify output before using the template
 console.log(preview.subject);
 console.log(preview.bodyHtml);
 ```
@@ -722,12 +836,16 @@ console.log(preview.bodyHtml);
 ### Handle Status Appropriately
 
 ```typescript
-const result = await client.outboundEmails.create({ ... });
+const result = await client.outboundEmails.create({
+  to: [{ email: 'customer@example.com' }],
+  subject: 'Your receipt',
+  bodyHtml: '<p>Thank you for your purchase!</p>',
+});
 
-// The message is QUEUED, not SENT
-// Use webhooks or polling for delivery confirmation
-if (result.request?.status === 'QUEUED') {
-  console.log(`Email queued: ${result.request.id}`);
+// create() returns the email request itself; a new request is 'pending', not sent.
+// Check delivery later with get() or getByStatus().
+if (result.status === EmailStatus.PENDING) {
+  console.log(`Email accepted: ${result.id}`);
 }
 ```
 
@@ -748,12 +866,14 @@ to: '415-555-1234'
 
 ## Troubleshooting
 
-| Issue                            | Cause                               | Solution                                                 |
-| -------------------------------- | ----------------------------------- | -------------------------------------------------------- |
-| "Required variable not provided" | Missing template variable           | Include all required variables in `templateVariables`    |
-| "Template not found"             | Template doesn't exist or inactive  | Verify template exists and call `activate()`             |
-| "Invalid phone number"           | Wrong format                        | Use E.164 format: `+[country][number]`                   |
-| Email not delivered              | Various                             | Check status via `getByStatus()`, verify recipient       |
+| Issue                            | Cause                                                     | Solution                                                                                                                  |
+| -------------------------------- | --------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------- |
+| `WiilValidationError` on create  | Missing required field                                    | Email: `subject` + `bodyHtml`; SMS: `body`; call: `scheduleType` and `from`/`phoneConfigurationId`/`agentConfigurationId` |
+| "Required variable not provided" | Missing template variable                                 | Include all required variables in `variables`                                                                             |
+| "Template not found"             | Code passed as `templateId`, template missing or inactive | Resolve codes with `getByCode()`; verify it exists and call `activate()`                                                  |
+| Batch rejected before sending    | More than 50 items or an invalid item                     | Split into batches of at most 50; fix the item at the reported index                                                      |
+| "Invalid phone number"           | Wrong format                                              | Use E.164 format: `+[country][number]`                                                                                    |
+| Email not delivered              | Various                                                   | Check status via `get()` / `getByStatus()`, verify recipient                                                              |
 
 ---
 

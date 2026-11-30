@@ -34,8 +34,7 @@ describe('DeploymentConfigurationsResource', () => {
         agentConfigurationId: 'agent_456',
         instructionConfigurationId: 'instr_789',
         isActive: false,
-        deploymentStatus: DeploymentStatus.PENDING as const,
-        provisioningType: DeploymentProvisioningType.DIRECT,
+        supportDataCatalog: false,
       };
 
       const mockResponse: DeploymentConfigurationResult = {
@@ -48,6 +47,7 @@ describe('DeploymentConfigurationsResource', () => {
         deploymentStatus: DeploymentStatus.PENDING,
         provisioningType: DeploymentProvisioningType.DIRECT,
         isActive: false,
+        supportDataCatalog: false,
         createdAt: Date.now(),
         updatedAt: Date.now(),
       };
@@ -80,6 +80,7 @@ describe('DeploymentConfigurationsResource', () => {
         instructionConfigurationId: 'instr_789',
         provisioningConfigChainId: 'chain_999',
         isActive: false,
+        supportDataCatalog: false,
         deploymentStatus: DeploymentStatus.PENDING as const,
         provisioningType: DeploymentProvisioningType.CHAINED,
       };
@@ -95,12 +96,13 @@ describe('DeploymentConfigurationsResource', () => {
         provisioningType: DeploymentProvisioningType.CHAINED,
         provisioningConfigChainId: 'chain_999',
         isActive: false,
+        supportDataCatalog: false,
         createdAt: Date.now(),
         updatedAt: Date.now(),
       };
 
       nock(BASE_URL)
-        .post('/deployment-configurations', input)
+        .post('/deployment-configurations/chain', input)
         .matchHeader('X-Wiil-Api-Key', API_KEY)
         .reply(200, {
           success: true,
@@ -128,6 +130,7 @@ describe('DeploymentConfigurationsResource', () => {
         deploymentStatus: DeploymentStatus.ACTIVE,
         provisioningType: DeploymentProvisioningType.DIRECT,
         isActive: true,
+        supportDataCatalog: false,
         createdAt: Date.now(),
         updatedAt: Date.now(),
       };
@@ -175,6 +178,7 @@ describe('DeploymentConfigurationsResource', () => {
         deploymentStatus: DeploymentStatus.ACTIVE,
         provisioningType: DeploymentProvisioningType.DIRECT,
         isActive: true,
+        supportDataCatalog: false,
         createdAt: Date.now(),
         updatedAt: Date.now(),
       };
@@ -213,6 +217,7 @@ describe('DeploymentConfigurationsResource', () => {
         deploymentStatus: DeploymentStatus.ACTIVE,
         provisioningType: DeploymentProvisioningType.DIRECT,
         isActive: true,
+        supportDataCatalog: false,
         createdAt: Date.now(),
         updatedAt: Date.now(),
       };
@@ -281,6 +286,7 @@ describe('DeploymentConfigurationsResource', () => {
           deploymentStatus: DeploymentStatus.ACTIVE,
           provisioningType: DeploymentProvisioningType.DIRECT,
           isActive: true,
+          supportDataCatalog: false,
           createdAt: Date.now(),
           updatedAt: Date.now(),
         },
@@ -295,6 +301,7 @@ describe('DeploymentConfigurationsResource', () => {
           provisioningType: DeploymentProvisioningType.CHAINED,
           provisioningConfigChainId: 'chain_999',
           isActive: false,
+          supportDataCatalog: false,
           createdAt: Date.now(),
           updatedAt: Date.now(),
         },
@@ -342,6 +349,7 @@ describe('DeploymentConfigurationsResource', () => {
           deploymentStatus: DeploymentStatus.ACTIVE,
           provisioningType: DeploymentProvisioningType.DIRECT,
           isActive: true,
+          supportDataCatalog: false,
           createdAt: Date.now(),
           updatedAt: Date.now(),
         },
@@ -388,6 +396,7 @@ describe('DeploymentConfigurationsResource', () => {
           deploymentStatus: DeploymentStatus.ACTIVE,
           provisioningType: DeploymentProvisioningType.DIRECT,
           isActive: true,
+          supportDataCatalog: false,
           createdAt: Date.now(),
           updatedAt: Date.now(),
         },
@@ -434,6 +443,7 @@ describe('DeploymentConfigurationsResource', () => {
           deploymentStatus: DeploymentStatus.ACTIVE,
           provisioningType: DeploymentProvisioningType.DIRECT,
           isActive: true,
+          supportDataCatalog: false,
           createdAt: Date.now(),
           updatedAt: Date.now(),
         },

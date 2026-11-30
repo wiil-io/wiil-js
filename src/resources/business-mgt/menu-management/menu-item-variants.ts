@@ -20,7 +20,7 @@ const BATCH_LIMIT = 100;
  * Resource class for managing menu item variants in the WIIL Platform.
  *
  * @remarks
- * Provides methods for creating, retrieving, updating, deleting, and listing
+ * Provides methods for creating, retrieving, updating, and deleting
  * menu item variants. Variants represent different sizes or options for the
  * same menu item (e.g., Small, Medium, Large).
  * All methods require proper authentication via API key.

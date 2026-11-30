@@ -16,6 +16,7 @@ import {
   ListingStatus,
   RentalPeriod,
 } from 'wiil-core-js';
+import { CreatePropertyCategorySchema, CreatePropertySchema, UpdatePropertySchema } from 'wiil-core-js';
 import { WiilAPIError } from '../../../errors/WiilError';
 
 const BASE_URL = 'https://api.wiil.io/v1';
@@ -54,7 +55,7 @@ describe('PropertyConfigResource', () => {
         };
 
         nock(BASE_URL)
-          .post('/property-management/categories', input)
+          .post('/property-management/categories', CreatePropertyCategorySchema.parse(input))
           .matchHeader('X-Wiil-Api-Key', API_KEY)
           .reply(200, {
             success: true,
@@ -84,7 +85,7 @@ describe('PropertyConfigResource', () => {
         };
 
         nock(BASE_URL)
-          .post('/property-management/categories', input)
+          .post('/property-management/categories', CreatePropertyCategorySchema.parse(input))
           .matchHeader('X-Wiil-Api-Key', API_KEY)
           .reply(200, {
             success: true,
@@ -625,7 +626,7 @@ describe('PropertyConfigResource', () => {
         };
 
         nock(BASE_URL)
-          .post('/property-management/properties', input)
+          .post('/property-management/properties', CreatePropertySchema.parse(input))
           .matchHeader('X-Wiil-Api-Key', API_KEY)
           .reply(200, {
             success: true,
@@ -1175,7 +1176,7 @@ describe('PropertyConfigResource', () => {
         };
 
         nock(BASE_URL)
-          .patch('/property-management/properties', updateData)
+          .patch('/property-management/properties', UpdatePropertySchema.parse(updateData))
           .matchHeader('X-Wiil-Api-Key', API_KEY)
           .reply(200, {
             success: true,

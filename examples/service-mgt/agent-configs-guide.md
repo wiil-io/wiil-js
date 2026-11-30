@@ -5,7 +5,8 @@ This guide covers creating and managing AI agent configurations using the WIIL P
 ## Quick Start
 
 ```typescript
-import { WiilClient, LLMType, AssistantType, BusinessSupportServices } from 'wiil-js';
+import { WiilClient } from 'wiil-js';
+import { LLMType, AssistantType, BusinessSupportServices } from 'wiil-core-js';
 
 const client = new WiilClient({
   apiKey: 'your-api-key',
@@ -13,6 +14,9 @@ const client = new WiilClient({
 
 // Get a valid modelId from the support models registry
 const model = await client.supportModels.getDefaultMultiMode();
+if (!model) {
+  throw new Error('No default multi-mode model available');
+}
 
 // First, create an instruction configuration
 const instruction = await client.instructionConfigs.create({
@@ -43,6 +47,9 @@ Agent configurations require an **Instruction Configuration** to be created firs
 ```typescript
 // Get a valid modelId from the support models registry
 const model = await client.supportModels.getDefaultMultiMode();
+if (!model) {
+  throw new Error('No default multi-mode model available');
+}
 
 // First, create an instruction configuration
 const instruction = await client.instructionConfigs.create({
@@ -63,6 +70,8 @@ const agent = await client.agentConfigs.create({
 ```
 
 ## Enums
+
+Import enums from `wiil-core-js`.
 
 ### LLMType
 
@@ -96,19 +105,25 @@ enum AssistantType {
 | modelId | string | Yes | LLM model ID from Wiil model registry |
 | instructionConfigurationId | string | Yes | ID of linked instruction configuration |
 | defaultFunctionState | LLMType | No | Operational mode (default: MULTI_MODE) |
-| assistantType | AssistantType | No | Channel specialization (default: GENERAL) |
+| assistantType | AssistantType | No | Channel specialization (default: GENERAL). Set at creation; cannot be changed by `update` |
 | usesWiilSupportModel | boolean | No | Use Wiil's model registry (default: true) |
 | requiredModelConfig | object | No | Additional model parameters |
-| call_transfer_config | CallTransferConfig[] | No | Phone transfer configurations |
+| isDefault | boolean | No | Whether this is the organization's default agent (default: false) |
+| useCustomModel | boolean | No | Use only `modelId` and `requiredModelConfig`, without platform model defaults (default: false) |
+| textProcessingModelId | string \| null | No | Separate model ID for text processing |
+| disableMultiMode | boolean \| null | No | Disable combined text and voice |
+| enableAutomaticLanguageSwitch | boolean \| null | No | Let the agent switch to the customer's language |
+| supportLanguages | string[] \| null | No | `languageId` values from the model's `supportLanguages` (e.g. `['en-US', 'es-US']`) |
 | metadata | object | No | Custom metadata |
+| call_transfer_config | AgentCallTransferWiring[] \| null | Read-only | Live call transfer destinations; never accepted on create or update |
+| model | WiilSupportModel | Read-only | Model details, populated by the platform when loaded |
 
-### CallTransferConfig Schema
+### AgentCallTransferWiring Schema (read-only)
 
-| Field | Type | Required | Description |
-|-------|------|----------|-------------|
-| transfer_number | string | Yes | Phone number to transfer to |
-| transfer_type | string | No | 'blind' or 'warm' (default: 'warm') |
-| transfer_conditions | string[] | Yes | Conditions that trigger transfer |
+| Field | Type | Description |
+|-------|------|-------------|
+| bridgeId | string | Destination bridge that carries the transfer number |
+| destinationType | HandoverDestinationType | `HUMAN_UNIT` (a team), `HUMAN_ACCOUNT` (a specific user) or `AGENT` (another AI agent) |
 
 ## CRUD Operations
 
@@ -117,6 +132,9 @@ enum AssistantType {
 ```typescript
 // Get a valid modelId from the support models registry
 const model = await client.supportModels.getDefaultMultiMode();
+if (!model) {
+  throw new Error('No default multi-mode model available');
+}
 
 // Create instruction configuration first (see Prerequisites section)
 const instruction = await client.instructionConfigs.create({
@@ -167,6 +185,8 @@ result.data.forEach(agent => {
 
 ### Update Agent Configuration
 
+`assistantType` cannot be changed after creation; all other create fields can be updated.
+
 ```typescript
 const updated = await client.agentConfigs.update({
   id: 'agent_123',
@@ -187,48 +207,15 @@ if (deleted) {
 }
 ```
 
-## Phone Agent with Call Transfer
+## Call Transfer (Read-Only)
 
-Configure call transfer for phone-based agents:
+`call_transfer_config` cannot be set through `create` or `update`. It is resolved by the platform from the agent's handover policy assignments, and the transfer number lives on each destination bridge. Read it from a retrieved agent:
 
 ```typescript
-// Get a valid modelId from the support models registry
-const model = await client.supportModels.getDefaultMultiMode();
+const phoneAgent = await client.agentConfigs.get('agent_123');
 
-// Create phone support instruction configuration first
-const phoneInstruction = await client.instructionConfigs.create({
-  instructionName: 'Phone Support Instructions',
-  role: 'Phone Support Agent',
-  introductionMessage: 'Thank you for calling. How can I assist you?',
-  instructions: 'You are a phone support agent. Be concise and helpful.',
-  guardrails: 'Transfer to human when requested or for complex issues.',
-  supportedServices: [BusinessSupportServices.APPOINTMENT_MANAGEMENT],
-});
-
-const phoneAgent = await client.agentConfigs.create({
-  name: 'PhoneSupport',
-  modelId: model.modelId,
-  instructionConfigurationId: phoneInstruction.id,
-  assistantType: AssistantType.PHONE,
-  call_transfer_config: [
-    {
-      transfer_number: '+15551234567',
-      transfer_type: 'warm',
-      transfer_conditions: [
-        'Customer requests human agent',
-        'Issue requires supervisor approval',
-        'Technical problem beyond AI capability',
-      ],
-    },
-    {
-      transfer_number: '+15559876543',
-      transfer_type: 'blind',
-      transfer_conditions: [
-        'Billing dispute over $500',
-        'Legal inquiry',
-      ],
-    },
-  ],
+phoneAgent.call_transfer_config?.forEach(transfer => {
+  console.log(`Transfers to ${transfer.destinationType} via bridge ${transfer.bridgeId}`);
 });
 ```
 
@@ -237,7 +224,8 @@ const phoneAgent = await client.agentConfigs.create({
 Full workflow demonstrating agent configuration lifecycle:
 
 ```typescript
-import { WiilClient, LLMType, AssistantType, BusinessSupportServices } from 'wiil-js';
+import { WiilClient } from 'wiil-js';
+import { LLMType, AssistantType, BusinessSupportServices } from 'wiil-core-js';
 
 const client = new WiilClient({
   apiKey: process.env.WIIL_API_KEY!,
@@ -246,6 +234,9 @@ const client = new WiilClient({
 async function manageAgentConfigurations() {
   // 1. Get a valid modelId from the support models registry
   const model = await client.supportModels.getDefaultMultiMode();
+  if (!model) {
+    throw new Error('No default multi-mode model available');
+  }
   console.log('Using model:', model.modelId);
 
   // 2. Create instruction configuration first
@@ -306,23 +297,26 @@ manageAgentConfigurations().catch(console.error);
 
 2. **Use meaningful agent names** - Names are limited to 30 characters. Choose descriptive names that indicate the agent's purpose.
 
-3. **Match assistantType to deployment** - Set the appropriate assistant type for your deployment channel:
+3. **Match assistantType to deployment** - Set the appropriate assistant type for your deployment channel when you create the agent (it cannot be changed later):
    - `PHONE` for voice-based interactions
    - `WEB` for chat widgets
    - `EMAIL` for email automation
    - `GENERAL` for multi-channel or API-only use
 
-4. **Configure call transfers for phone agents** - When deploying phone agents, set up appropriate transfer conditions to route complex issues to human agents.
+4. **Check call transfer wiring for phone agents** - Transfer destinations come from handover policies, not from the agent payload. Read `call_transfer_config` to confirm where a phone agent can transfer calls.
 
 5. **Use metadata for organization** - Store department, version, and other organizational data in the metadata field.
 
 ## Troubleshooting
 
+Request validation runs in the SDK before anything is sent. A failure throws `WiilValidationError` with the message `Request validation failed`; `error.details` holds the list of validation issues (field path and message).
+
 ### Missing instructionConfigurationId
 
 **Error:**
 ```
-WiilValidationError: instructionConfigurationId is required
+WiilValidationError: Request validation failed
+// error.details: [{ path: ['instructionConfigurationId'], message: '...' }]
 ```
 
 **Solution:**
@@ -331,11 +325,15 @@ Create an instruction configuration first and pass its ID:
 ```typescript
 // Get a valid modelId from the support models registry
 const model = await client.supportModels.getDefaultMultiMode();
+if (!model) {
+  throw new Error('No default multi-mode model available');
+}
 
 const instruction = await client.instructionConfigs.create({
   instructionName: 'My Instructions',
   role: 'Assistant',
   instructions: 'Be helpful.',
+  guardrails: 'Be safe.',
   supportedServices: [BusinessSupportServices.APPOINTMENT_MANAGEMENT],
 });
 
@@ -359,12 +357,12 @@ Use a valid model ID from the Wiil support models registry:
 ```typescript
 // Option 1: Get the default multi-mode model
 const model = await client.supportModels.getDefaultMultiMode();
-console.log('Model ID:', model.modelId);
+console.log('Model ID:', model?.modelId);
 
 // Option 2: List all available models
 const models = await client.supportModels.list();
-models.forEach(model => {
-  console.log(`${model.modelId}: ${model.name}`);
+models.data.forEach(m => {
+  console.log(`${m.modelId}: ${m.name}`);
 });
 ```
 
@@ -372,7 +370,8 @@ models.forEach(model => {
 
 **Error:**
 ```
-WiilValidationError: name must be at most 30 characters
+WiilValidationError: Request validation failed
+// error.details: [{ path: ['name'], message: '...' }]  (max 30 characters)
 ```
 
 **Solution:**

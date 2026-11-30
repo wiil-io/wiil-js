@@ -15,7 +15,7 @@ import {
 import { HttpClient } from '../../../client/HttpClient';
 import { WiilValidationError } from '../../../errors/WiilError';
 
-const BATCH_LIMIT = 100;
+const BATCH_LIMIT = 50;
 
 /**
  * Resource class for managing service provider assignments in the WIIL Platform.
@@ -35,6 +35,7 @@ const BATCH_LIMIT = 100;
  *   serviceId: 'svc_123',
  *   providerId: 'person_456',
  *   priceOverride: 75.00,
+ *   durationOverride: null,
  *   active: true
  * });
  *
@@ -254,7 +255,7 @@ export class ServiceProvidersResource {
   /**
    * Creates multiple service provider assignments in a single batch request.
    *
-   * @param data - Array of assignment data (maximum 100 items)
+   * @param data - Array of assignment data (maximum 50 items)
    * @returns Promise resolving to paginated result of created assignments
    *
    * @throws {@link WiilValidationError} - When input validation fails or batch limit exceeded
@@ -264,9 +265,9 @@ export class ServiceProvidersResource {
    * @example
    * ```typescript
    * const assignments = await client.serviceProviders.createBatch([
-   *   { serviceId: 'svc_123', providerId: 'person_1', active: true },
-   *   { serviceId: 'svc_123', providerId: 'person_2', active: true },
-   *   { serviceId: 'svc_456', providerId: 'person_1', active: true }
+   *   { serviceId: 'svc_123', providerId: 'person_1', priceOverride: null, durationOverride: null, active: true },
+   *   { serviceId: 'svc_123', providerId: 'person_2', priceOverride: null, durationOverride: null, active: true },
+   *   { serviceId: 'svc_456', providerId: 'person_1', priceOverride: null, durationOverride: null, active: true }
    * ]);
    * console.log(`Created ${assignments.data.length} assignments`);
    * ```

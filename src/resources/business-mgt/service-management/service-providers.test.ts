@@ -5,11 +5,52 @@
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import nock from 'nock';
 import { WiilClient } from '../../../client/WiilClient';
-import { ServiceProvider, PaginatedResultType } from 'wiil-core-js';
-import { WiilAPIError } from '../../../errors/WiilError';
+import {
+  ServiceProvider,
+  CreateServiceProvider,
+  UpdateServiceProvider,
+  PaginatedResultType,
+} from 'wiil-core-js';
+import { WiilAPIError, WiilValidationError } from '../../../errors/WiilError';
 
 const BASE_URL = 'https://api.wiil.io/v1';
 const API_KEY = 'test-api-key';
+const TIMESTAMP = 1735689600;
+
+/**
+ * Builds a service provider binding shaped like the API response.
+ */
+function buildProvider(overrides: Partial<ServiceProvider> = {}): ServiceProvider {
+  return {
+    id: 'sp_123',
+    serviceId: 'svc_123',
+    providerId: 'person_456',
+    priceOverride: null,
+    durationOverride: null,
+    active: true,
+    createdAt: TIMESTAMP,
+    updatedAt: TIMESTAMP,
+    ...overrides,
+  };
+}
+
+function buildPage(
+  data: ServiceProvider[],
+  meta: Partial<PaginatedResultType<ServiceProvider>['meta']> = {}
+): PaginatedResultType<ServiceProvider> {
+  return {
+    data,
+    meta: {
+      page: 1,
+      pageSize: 20,
+      totalCount: data.length,
+      totalPages: 1,
+      hasNextPage: false,
+      hasPreviousPage: false,
+      ...meta,
+    },
+  };
+}
 
 describe('ServiceProvidersResource', () => {
   let client: WiilClient;
@@ -27,23 +68,18 @@ describe('ServiceProvidersResource', () => {
 
   describe('create', () => {
     it('should create a service provider assignment with basic details', async () => {
-      const input = {
+      const input: CreateServiceProvider = {
         serviceId: 'svc_123',
         providerId: 'person_456',
+        priceOverride: null,
+        durationOverride: null,
         active: true,
       };
 
-      const mockResponse: ServiceProvider = {
-        id: 'sp_123',
-        serviceId: 'svc_123',
-        providerId: 'person_456',
-        active: true,
-        createdAt: Date.now(),
-        updatedAt: Date.now(),
-      };
+      const mockResponse = buildProvider();
 
       nock(BASE_URL)
-        .post('/service-providers', input)
+        .post('/service-providers/bindings', input)
         .matchHeader('X-Wiil-Api-Key', API_KEY)
         .reply(200, {
           success: true,
@@ -56,29 +92,29 @@ describe('ServiceProvidersResource', () => {
       expect(result.id).toBe('sp_123');
       expect(result.serviceId).toBe('svc_123');
       expect(result.providerId).toBe('person_456');
+      expect(result.priceOverride).toBeNull();
+      expect(result.durationOverride).toBeNull();
       expect(result.active).toBe(true);
     });
 
     it('should create a service provider with price override', async () => {
-      const input = {
+      const input: CreateServiceProvider = {
         serviceId: 'svc_456',
         providerId: 'person_789',
         priceOverride: 80.00,
+        durationOverride: null,
         active: true,
       };
 
-      const mockResponse: ServiceProvider = {
+      const mockResponse = buildProvider({
         id: 'sp_456',
         serviceId: 'svc_456',
         providerId: 'person_789',
         priceOverride: 80.00,
-        active: true,
-        createdAt: Date.now(),
-        updatedAt: Date.now(),
-      };
+      });
 
       nock(BASE_URL)
-        .post('/service-providers', input)
+        .post('/service-providers/bindings', input)
         .matchHeader('X-Wiil-Api-Key', API_KEY)
         .reply(200, {
           success: true,
@@ -88,30 +124,27 @@ describe('ServiceProvidersResource', () => {
 
       const result = await client.serviceProviders.create(input);
 
-      expect(result.id).toBe('sp_456');
       expect(result.priceOverride).toBe(80.00);
     });
 
     it('should create a service provider with duration override', async () => {
-      const input = {
+      const input: CreateServiceProvider = {
         serviceId: 'svc_789',
-        providerId: 'person_111',
+        providerId: 'person_123',
+        priceOverride: null,
         durationOverride: 45,
         active: true,
       };
 
-      const mockResponse: ServiceProvider = {
+      const mockResponse = buildProvider({
         id: 'sp_789',
         serviceId: 'svc_789',
-        providerId: 'person_111',
+        providerId: 'person_123',
         durationOverride: 45,
-        active: true,
-        createdAt: Date.now(),
-        updatedAt: Date.now(),
-      };
+      });
 
       nock(BASE_URL)
-        .post('/service-providers', input)
+        .post('/service-providers/bindings', input)
         .matchHeader('X-Wiil-Api-Key', API_KEY)
         .reply(200, {
           success: true,
@@ -125,27 +158,24 @@ describe('ServiceProvidersResource', () => {
     });
 
     it('should create a service provider with both price and duration overrides', async () => {
-      const input = {
-        serviceId: 'svc_999',
-        providerId: 'person_222',
-        priceOverride: 120.00,
+      const input: CreateServiceProvider = {
+        serviceId: 'svc_premium',
+        providerId: 'person_senior',
+        priceOverride: 150.00,
         durationOverride: 90,
         active: true,
       };
 
-      const mockResponse: ServiceProvider = {
-        id: 'sp_999',
-        serviceId: 'svc_999',
-        providerId: 'person_222',
-        priceOverride: 120.00,
+      const mockResponse = buildProvider({
+        id: 'sp_premium',
+        serviceId: 'svc_premium',
+        providerId: 'person_senior',
+        priceOverride: 150.00,
         durationOverride: 90,
-        active: true,
-        createdAt: Date.now(),
-        updatedAt: Date.now(),
-      };
+      });
 
       nock(BASE_URL)
-        .post('/service-providers', input)
+        .post('/service-providers/bindings', input)
         .matchHeader('X-Wiil-Api-Key', API_KEY)
         .reply(200, {
           success: true,
@@ -155,25 +185,31 @@ describe('ServiceProvidersResource', () => {
 
       const result = await client.serviceProviders.create(input);
 
-      expect(result.priceOverride).toBe(120.00);
+      expect(result.priceOverride).toBe(150.00);
       expect(result.durationOverride).toBe(90);
+    });
+
+    it('should throw validation error for a non-positive duration override', async () => {
+      const input: CreateServiceProvider = {
+        serviceId: 'svc_123',
+        providerId: 'person_456',
+        priceOverride: null,
+        durationOverride: 0,
+        active: true,
+      };
+
+      await expect(
+        client.serviceProviders.create(input)
+      ).rejects.toThrow(WiilValidationError);
     });
   });
 
   describe('get', () => {
     it('should retrieve a service provider assignment by ID', async () => {
-      const mockResponse: ServiceProvider = {
-        id: 'sp_123',
-        serviceId: 'svc_123',
-        providerId: 'person_456',
-        priceOverride: 75.00,
-        active: true,
-        createdAt: Date.now(),
-        updatedAt: Date.now(),
-      };
+      const mockResponse = buildProvider({ priceOverride: 75.00 });
 
       nock(BASE_URL)
-        .get('/service-providers/sp_123')
+        .get('/service-providers/bindings/sp_123')
         .matchHeader('X-Wiil-Api-Key', API_KEY)
         .reply(200, {
           success: true,
@@ -185,15 +221,15 @@ describe('ServiceProvidersResource', () => {
 
       expect(result.id).toBe('sp_123');
       expect(result.serviceId).toBe('svc_123');
-      expect(result.providerId).toBe('person_456');
+      expect(result.priceOverride).toBe(75.00);
     });
 
     it('should throw API error when assignment not found', async () => {
       nock(BASE_URL)
-        .get('/service-providers/invalid_id')
+        .get('/service-providers/bindings/invalid_id')
         .reply(404, {
           success: false,
-          error: { code: 'NOT_FOUND', message: 'Service provider assignment not found' },
+          error: { code: 'NOT_FOUND', message: 'Service provider not found' },
           metadata: { timestamp: Date.now(), version: 'v1' },
         });
 
@@ -205,40 +241,13 @@ describe('ServiceProvidersResource', () => {
 
   describe('getByService', () => {
     it('should retrieve service provider assignments by service ID', async () => {
-      const mockProviders: ServiceProvider[] = [
-        {
-          id: 'sp_1',
-          serviceId: 'svc_123',
-          providerId: 'person_1',
-          active: true,
-          createdAt: Date.now(),
-          updatedAt: Date.now(),
-        },
-        {
-          id: 'sp_2',
-          serviceId: 'svc_123',
-          providerId: 'person_2',
-          priceOverride: 85.00,
-          active: true,
-          createdAt: Date.now(),
-          updatedAt: Date.now(),
-        },
-      ];
-
-      const mockResponse: PaginatedResultType<ServiceProvider> = {
-        data: mockProviders,
-        meta: {
-          page: 1,
-          pageSize: 20,
-          totalCount: 2,
-          totalPages: 1,
-          hasNextPage: false,
-          hasPreviousPage: false,
-        },
-      };
+      const mockResponse = buildPage([
+        buildProvider({ id: 'sp_1', serviceId: 'svc_123', providerId: 'person_1' }),
+        buildProvider({ id: 'sp_2', serviceId: 'svc_123', providerId: 'person_2', priceOverride: 90.00 }),
+      ]);
 
       nock(BASE_URL)
-        .get('/service-providers/by-service/svc_123')
+        .get('/service-providers/bindings/by-service/svc_123')
         .matchHeader('X-Wiil-Api-Key', API_KEY)
         .reply(200, {
           success: true,
@@ -249,24 +258,21 @@ describe('ServiceProvidersResource', () => {
       const result = await client.serviceProviders.getByService('svc_123');
 
       expect(result.data).toHaveLength(2);
-      expect(result.data.every(p => p.serviceId === 'svc_123')).toBe(true);
+      expect(result.data.every(sp => sp.serviceId === 'svc_123')).toBe(true);
     });
 
     it('should get service providers with pagination', async () => {
-      const mockResponse: PaginatedResultType<ServiceProvider> = {
-        data: [],
-        meta: {
-          page: 2,
-          pageSize: 10,
-          totalCount: 25,
-          totalPages: 3,
-          hasNextPage: true,
-          hasPreviousPage: true,
-        },
-      };
+      const mockResponse = buildPage([], {
+        page: 2,
+        pageSize: 10,
+        totalCount: 15,
+        totalPages: 2,
+        hasNextPage: false,
+        hasPreviousPage: true,
+      });
 
       nock(BASE_URL)
-        .get('/service-providers/by-service/svc_456')
+        .get('/service-providers/bindings/by-service/svc_456')
         .query({ page: '2', pageSize: '10' })
         .matchHeader('X-Wiil-Api-Key', API_KEY)
         .reply(200, {
@@ -281,53 +287,19 @@ describe('ServiceProvidersResource', () => {
       });
 
       expect(result.meta.page).toBe(2);
-      expect(result.meta.hasNextPage).toBe(true);
+      expect(result.meta.hasPreviousPage).toBe(true);
     });
   });
 
   describe('getByProvider', () => {
     it('should retrieve service provider assignments by provider ID', async () => {
-      const mockProviders: ServiceProvider[] = [
-        {
-          id: 'sp_1',
-          serviceId: 'svc_1',
-          providerId: 'person_456',
-          active: true,
-          createdAt: Date.now(),
-          updatedAt: Date.now(),
-        },
-        {
-          id: 'sp_2',
-          serviceId: 'svc_2',
-          providerId: 'person_456',
-          active: true,
-          createdAt: Date.now(),
-          updatedAt: Date.now(),
-        },
-        {
-          id: 'sp_3',
-          serviceId: 'svc_3',
-          providerId: 'person_456',
-          active: false,
-          createdAt: Date.now(),
-          updatedAt: Date.now(),
-        },
-      ];
-
-      const mockResponse: PaginatedResultType<ServiceProvider> = {
-        data: mockProviders,
-        meta: {
-          page: 1,
-          pageSize: 20,
-          totalCount: 3,
-          totalPages: 1,
-          hasNextPage: false,
-          hasPreviousPage: false,
-        },
-      };
+      const mockResponse = buildPage([
+        buildProvider({ id: 'sp_1', serviceId: 'svc_haircut', providerId: 'person_456' }),
+        buildProvider({ id: 'sp_2', serviceId: 'svc_color', providerId: 'person_456', durationOverride: 120 }),
+      ]);
 
       nock(BASE_URL)
-        .get('/service-providers/by-provider/person_456')
+        .get('/service-providers/bindings/by-provider/person_456')
         .matchHeader('X-Wiil-Api-Key', API_KEY)
         .reply(200, {
           success: true,
@@ -337,26 +309,22 @@ describe('ServiceProvidersResource', () => {
 
       const result = await client.serviceProviders.getByProvider('person_456');
 
-      expect(result.data).toHaveLength(3);
-      expect(result.data.every(p => p.providerId === 'person_456')).toBe(true);
-      expect(result.meta.totalCount).toBe(3);
+      expect(result.data).toHaveLength(2);
+      expect(result.data.every(sp => sp.providerId === 'person_456')).toBe(true);
     });
 
     it('should get provider services with pagination', async () => {
-      const mockResponse: PaginatedResultType<ServiceProvider> = {
-        data: [],
-        meta: {
-          page: 1,
-          pageSize: 5,
-          totalCount: 15,
-          totalPages: 3,
-          hasNextPage: true,
-          hasPreviousPage: false,
-        },
-      };
+      const mockResponse = buildPage([], {
+        page: 1,
+        pageSize: 5,
+        totalCount: 12,
+        totalPages: 3,
+        hasNextPage: true,
+        hasPreviousPage: false,
+      });
 
       nock(BASE_URL)
-        .get('/service-providers/by-provider/person_789')
+        .get('/service-providers/bindings/by-provider/person_789')
         .query({ page: '1', pageSize: '5' })
         .matchHeader('X-Wiil-Api-Key', API_KEY)
         .reply(200, {
@@ -370,30 +338,21 @@ describe('ServiceProvidersResource', () => {
         pageSize: 5,
       });
 
-      expect(result.meta.totalPages).toBe(3);
       expect(result.meta.hasNextPage).toBe(true);
     });
   });
 
   describe('update', () => {
     it('should update a service provider price override', async () => {
-      const input = {
+      const input: UpdateServiceProvider = {
         id: 'sp_123',
-        priceOverride: 90.00,
+        priceOverride: 95.00,
       };
 
-      const mockResponse: ServiceProvider = {
-        id: 'sp_123',
-        serviceId: 'svc_123',
-        providerId: 'person_456',
-        priceOverride: 90.00,
-        active: true,
-        createdAt: Date.now(),
-        updatedAt: Date.now(),
-      };
+      const mockResponse = buildProvider({ priceOverride: 95.00 });
 
       nock(BASE_URL)
-        .patch('/service-providers', input)
+        .patch('/service-providers/bindings/sp_123', input)
         .matchHeader('X-Wiil-Api-Key', API_KEY)
         .reply(200, {
           success: true,
@@ -403,26 +362,19 @@ describe('ServiceProvidersResource', () => {
 
       const result = await client.serviceProviders.update(input);
 
-      expect(result.priceOverride).toBe(90.00);
+      expect(result.priceOverride).toBe(95.00);
     });
 
     it('should update a service provider active status', async () => {
-      const input = {
+      const input: UpdateServiceProvider = {
         id: 'sp_456',
         active: false,
       };
 
-      const mockResponse: ServiceProvider = {
-        id: 'sp_456',
-        serviceId: 'svc_456',
-        providerId: 'person_789',
-        active: false,
-        createdAt: Date.now(),
-        updatedAt: Date.now(),
-      };
+      const mockResponse = buildProvider({ id: 'sp_456', active: false });
 
       nock(BASE_URL)
-        .patch('/service-providers', input)
+        .patch('/service-providers/bindings/sp_456', input)
         .matchHeader('X-Wiil-Api-Key', API_KEY)
         .reply(200, {
           success: true,
@@ -436,23 +388,15 @@ describe('ServiceProvidersResource', () => {
     });
 
     it('should update duration override', async () => {
-      const input = {
+      const input: UpdateServiceProvider = {
         id: 'sp_789',
         durationOverride: 60,
       };
 
-      const mockResponse: ServiceProvider = {
-        id: 'sp_789',
-        serviceId: 'svc_789',
-        providerId: 'person_111',
-        durationOverride: 60,
-        active: true,
-        createdAt: Date.now(),
-        updatedAt: Date.now(),
-      };
+      const mockResponse = buildProvider({ id: 'sp_789', durationOverride: 60 });
 
       nock(BASE_URL)
-        .patch('/service-providers', input)
+        .patch('/service-providers/bindings/sp_789', input)
         .matchHeader('X-Wiil-Api-Key', API_KEY)
         .reply(200, {
           success: true,
@@ -464,12 +408,34 @@ describe('ServiceProvidersResource', () => {
 
       expect(result.durationOverride).toBe(60);
     });
+
+    it('should clear an override with null', async () => {
+      const input: UpdateServiceProvider = {
+        id: 'sp_123',
+        priceOverride: null,
+      };
+
+      const mockResponse = buildProvider();
+
+      nock(BASE_URL)
+        .patch('/service-providers/bindings/sp_123', input)
+        .matchHeader('X-Wiil-Api-Key', API_KEY)
+        .reply(200, {
+          success: true,
+          data: mockResponse,
+          metadata: { timestamp: Date.now(), version: 'v1' },
+        });
+
+      const result = await client.serviceProviders.update(input);
+
+      expect(result.priceOverride).toBeNull();
+    });
   });
 
   describe('delete', () => {
     it('should delete a service provider assignment', async () => {
       nock(BASE_URL)
-        .delete('/service-providers/sp_123')
+        .delete('/service-providers/bindings/sp_123')
         .matchHeader('X-Wiil-Api-Key', API_KEY)
         .reply(200, {
           success: true,
@@ -483,10 +449,10 @@ describe('ServiceProvidersResource', () => {
 
     it('should throw API error when assignment not found', async () => {
       nock(BASE_URL)
-        .delete('/service-providers/invalid_id')
+        .delete('/service-providers/bindings/invalid_id')
         .reply(404, {
           success: false,
-          error: { code: 'NOT_FOUND', message: 'Service provider assignment not found' },
+          error: { code: 'NOT_FOUND', message: 'Service provider not found' },
           metadata: { timestamp: Date.now(), version: 'v1' },
         });
 
@@ -498,40 +464,13 @@ describe('ServiceProvidersResource', () => {
 
   describe('list', () => {
     it('should list service provider assignments with pagination', async () => {
-      const mockProviders: ServiceProvider[] = [
-        {
-          id: 'sp_1',
-          serviceId: 'svc_1',
-          providerId: 'person_1',
-          active: true,
-          createdAt: Date.now(),
-          updatedAt: Date.now(),
-        },
-        {
-          id: 'sp_2',
-          serviceId: 'svc_2',
-          providerId: 'person_2',
-          priceOverride: 100.00,
-          active: true,
-          createdAt: Date.now(),
-          updatedAt: Date.now(),
-        },
-      ];
-
-      const mockResponse: PaginatedResultType<ServiceProvider> = {
-        data: mockProviders,
-        meta: {
-          page: 1,
-          pageSize: 20,
-          totalCount: 2,
-          totalPages: 1,
-          hasNextPage: false,
-          hasPreviousPage: false,
-        },
-      };
+      const mockResponse = buildPage([
+        buildProvider({ id: 'sp_1', serviceId: 'svc_1', providerId: 'person_1' }),
+        buildProvider({ id: 'sp_2', serviceId: 'svc_2', providerId: 'person_2', priceOverride: 100.00 }),
+      ]);
 
       nock(BASE_URL)
-        .get('/service-providers')
+        .get('/service-providers/bindings')
         .matchHeader('X-Wiil-Api-Key', API_KEY)
         .reply(200, {
           success: true,
@@ -546,20 +485,17 @@ describe('ServiceProvidersResource', () => {
     });
 
     it('should list assignments with custom pagination parameters', async () => {
-      const mockResponse: PaginatedResultType<ServiceProvider> = {
-        data: [],
-        meta: {
-          page: 2,
-          pageSize: 50,
-          totalCount: 150,
-          totalPages: 3,
-          hasNextPage: true,
-          hasPreviousPage: true,
-        },
-      };
+      const mockResponse = buildPage([], {
+        page: 2,
+        pageSize: 50,
+        totalCount: 75,
+        totalPages: 2,
+        hasNextPage: false,
+        hasPreviousPage: true,
+      });
 
       nock(BASE_URL)
-        .get('/service-providers')
+        .get('/service-providers/bindings')
         .query({ page: '2', pageSize: '50' })
         .matchHeader('X-Wiil-Api-Key', API_KEY)
         .reply(200, {
@@ -580,54 +516,21 @@ describe('ServiceProvidersResource', () => {
 
   describe('createBatch', () => {
     it('should create multiple service provider assignments in batch', async () => {
-      const input = [
-        { serviceId: 'svc_123', providerId: 'person_1', active: true },
-        { serviceId: 'svc_123', providerId: 'person_2', active: true },
-        { serviceId: 'svc_456', providerId: 'person_1', priceOverride: 95.00, active: true },
+      const input: CreateServiceProvider[] = [
+        { serviceId: 'svc_1', providerId: 'person_1', priceOverride: null, durationOverride: null, active: true },
+        { serviceId: 'svc_1', providerId: 'person_2', priceOverride: 85.00, durationOverride: null, active: true },
       ];
 
-      const mockProviders: ServiceProvider[] = [
-        {
-          id: 'sp_1',
-          serviceId: 'svc_123',
-          providerId: 'person_1',
-          active: true,
-          createdAt: Date.now(),
-          updatedAt: Date.now(),
-        },
-        {
-          id: 'sp_2',
-          serviceId: 'svc_123',
-          providerId: 'person_2',
-          active: true,
-          createdAt: Date.now(),
-          updatedAt: Date.now(),
-        },
-        {
-          id: 'sp_3',
-          serviceId: 'svc_456',
-          providerId: 'person_1',
-          priceOverride: 95.00,
-          active: true,
-          createdAt: Date.now(),
-          updatedAt: Date.now(),
-        },
-      ];
-
-      const mockResponse: PaginatedResultType<ServiceProvider> = {
-        data: mockProviders,
-        meta: {
-          page: 1,
-          pageSize: 3,
-          totalCount: 3,
-          totalPages: 1,
-          hasNextPage: false,
-          hasPreviousPage: false,
-        },
-      };
+      const mockResponse = buildPage(
+        [
+          buildProvider({ id: 'sp_1', serviceId: 'svc_1', providerId: 'person_1' }),
+          buildProvider({ id: 'sp_2', serviceId: 'svc_1', providerId: 'person_2', priceOverride: 85.00 }),
+        ],
+        { pageSize: 2 }
+      );
 
       nock(BASE_URL)
-        .post('/service-providers/batch', input)
+        .post('/service-providers/bindings/batch', input)
         .matchHeader('X-Wiil-Api-Key', API_KEY)
         .reply(200, {
           success: true,
@@ -637,20 +540,22 @@ describe('ServiceProvidersResource', () => {
 
       const result = await client.serviceProviders.createBatch(input);
 
-      expect(result.data).toHaveLength(3);
-      expect(result.data[2].priceOverride).toBe(95.00);
+      expect(result.data).toHaveLength(2);
+      expect(result.data[1].priceOverride).toBe(85.00);
     });
 
     it('should throw validation error when batch exceeds limit', async () => {
-      const input = Array(101).fill({
-        serviceId: 'svc_123',
-        providerId: 'person_456',
+      const input: CreateServiceProvider[] = Array(51).fill({
+        serviceId: 'svc_1',
+        providerId: 'person_1',
+        priceOverride: null,
+        durationOverride: null,
         active: true,
       });
 
       await expect(
         client.serviceProviders.createBatch(input)
-      ).rejects.toThrow('Batch size exceeds maximum limit of 100');
+      ).rejects.toThrow('Batch size exceeds maximum limit of 50');
     });
   });
 });

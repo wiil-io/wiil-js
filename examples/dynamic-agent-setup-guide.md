@@ -13,10 +13,11 @@ This guide covers the Dynamic Agent Setup API - a streamlined approach to deploy
 3. [Phone Agent Setup](#phone-agent-setup)
 4. [Web Agent Setup](#web-agent-setup)
 5. [Updating Configurations](#updating-configurations)
-6. [Voice Configuration (STT/TTS)](#voice-configuration-stttts)
-7. [Role Templates & Capabilities](#role-templates--capabilities)
-8. [Error Handling](#error-handling)
-9. [Best Practices](#best-practices)
+6. [Setup Progress & Polling](#setup-progress--polling)
+7. [Voice Configuration (STT/TTS)](#voice-configuration-stttts)
+8. [Role Templates & Capabilities](#role-templates--capabilities)
+9. [Error Handling](#error-handling)
+10. [Best Practices](#best-practices)
 
 ---
 
@@ -79,8 +80,11 @@ const client = new WiilClient({
   apiKey: process.env.WIIL_API_KEY!
 });
 
+// Waits (polls) until setup completes, logging progress to the console
 const result = await client.dynamicPhoneAgent.create({
   assistantName: 'Sarah',
+  language: 'en',
+  isCustomVoice: false,
   capabilities: [BusinessSupportServices.APPOINTMENT_MANAGEMENT],
 });
 
@@ -92,7 +96,7 @@ console.log('Agent ID:', result.agentConfigurationId);
 
 ```typescript
 import { WiilClient } from 'wiil-js';
-import { BusinessSupportServices } from 'wiil-core-js';
+import { BusinessSupportServices, OttCommunicationType } from 'wiil-core-js';
 
 const client = new WiilClient({
   apiKey: process.env.WIIL_API_KEY!
@@ -101,6 +105,9 @@ const client = new WiilClient({
 const result = await client.dynamicWebAgent.create({
   assistantName: 'Emma',
   websiteUrl: 'https://example.com',
+  communicationType: OttCommunicationType.UNIFIED,
+  language: 'en',
+  isCustomVoice: false,
   capabilities: [BusinessSupportServices.APPOINTMENT_MANAGEMENT],
 });
 
@@ -120,24 +127,30 @@ The Dynamic Phone Agent API provisions a phone-based AI agent with automatic pho
 
 | Field | Type | Description |
 | ----- | ---- | ----------- |
-| `assistantName` | `string` | Name of the AI assistant |
-| `capabilities` | `BusinessSupportServices[]` | Platform services enabled for this agent |
+| `assistantName` | `string` | Name of the AI assistant (max 30 characters) |
+| `capabilities` | `BusinessSupportServices[]` | Platform services enabled for this agent (default: `[]`) |
+| `language` | `string` | Language code (default: `"en"`) |
+| `isCustomVoice` | `boolean` | Whether `voice` is a business-supplied provider voice outside the platform registry (default: `false`) |
+
+The `create()` input is typed with the schema's output type, so fields that have a server default (`capabilities`, `language`, `isCustomVoice`) are required in TypeScript. Pass the default value when you don't need to change it.
 
 ### Optional Fields
 
 | Field | Type | Description |
 | ----- | ---- | ----------- |
 | `role_template_identifier` | `AgentRoleTemplateIdentifier` | Role/persona for the agent |
-| `language` | `string` | Language code (default: `"en"`) |
-| `phoneConfigurationId` | `string` | Existing phone configuration to use |
-| `testPhoneNumber` | `string` | Phone number for testing |
+| `phoneConfigurationId` | `string \| null` | Existing phone configuration to use (cannot be changed after creation) |
+| `testPhoneNumber` | `string \| null` | Phone number for testing |
 | `instructionConfigurationId` | `string` | Existing instruction config to use |
 | `knowledgeSourceIds` | `string[]` | Knowledge sources to associate |
+| `textKnowledgeSource` | `{ name?, content } \| null` | New text knowledge source to create and associate (`content` at least 1000 characters) |
 | `voice` | `string` | Voice ID for the assistant |
-| `providerType` | `SupportedProprietor` | AI model provider |
-| `providerModelId` | `string` | Specific model ID |
-| `sttConfiguration` | `object` | Speech-to-text config |
-| `ttsConfiguration` | `object` | Text-to-speech config |
+| `enableAutomaticLanguageSwitch` | `boolean \| null` | Lets the agent switch to the customer's language during a conversation |
+| `supportLanguages` | `string[] \| null` | `languageId` values from the agent model's supported languages |
+| `providerType` | `SupportedProprietor \| null` | AI model provider |
+| `providerModelId` | `string \| null` | Specific model ID |
+| `sttConfiguration` | `DynamicSTTModelConfiguration \| null` | Speech-to-text config |
+| `ttsConfiguration` | `DynamicTTSModelConfiguration \| null` | Text-to-speech config |
 
 ### Full Example with Voice
 
@@ -161,14 +174,17 @@ const result = await client.dynamicPhoneAgent.create({
     BusinessSupportServices.PRODUCT_ORDER_MANAGEMENT
   ],
 
-  // Optional - Role & Language
-  role_template_identifier: AgentRoleTemplateIdentifier.CUSTOMER_SUPPORT_GENERAL,
+  // Defaulted fields (required in TypeScript)
   language: 'en-US',
+  isCustomVoice: false,
+
+  // Optional - Role
+  role_template_identifier: AgentRoleTemplateIdentifier.CUSTOMER_SUPPORT_GENERAL,
 
   // Optional - Phone Configuration
   phoneConfigurationId: 'phone_config_123',
 
-  // Optional - Voice Configuration
+  // Optional - Voice Configuration (provide both or neither)
   sttConfiguration: {
     providerType: SupportedProprietor.DEEPGRAM,
     providerModelId: 'nova-2',
@@ -178,7 +194,8 @@ const result = await client.dynamicPhoneAgent.create({
     providerType: SupportedProprietor.ELEVENLABS,
     providerModelId: 'eleven_turbo_v2',
     languageId: 'en-US',
-    voiceId: 'voice_rachel'
+    voiceId: 'voice_rachel',
+    isCustomVoice: false
   }
 });
 
@@ -194,27 +211,35 @@ The `DynamicPhoneAgentSetupResult` includes:
 
 | Field | Type | Description |
 | ----- | ---- | ----------- |
-| `success` | `boolean` | Whether setup succeeded |
-| `agentConfigurationId` | `string` | Created agent config ID |
-| `instructionConfigurationId` | `string` | Created instruction config ID |
-| `phoneNumber` | `string` | Provisioned phone number |
+| `id` | `string` | Setup ID (use with `client.dynamicAgentStatus`) |
+| `processingState` | `{ status, progressPercentage, message? }` | `status` is `'pending'`, `'in_progress'`, `'completed'` or `'failed'` |
+| `success` | `boolean \| null \| undefined` | Whether setup succeeded (unset while processing) |
+| `agentConfigurationId` | `string \| null \| undefined` | Created agent config ID |
+| `instructionConfigurationId` | `string \| null \| undefined` | Created instruction config ID |
+| `phoneNumber` | `string \| null \| undefined` | Provisioned phone number (absent while pending) |
 | `errorMessage` | `string?` | Error message if failed |
-| `metadata` | `object?` | Additional metadata |
+| `metadata` | `Record<string, any> \| null \| undefined` | Additional metadata |
 
-### CRUD Operations
+### Phone Agent Operations
+
+The resource provides `create` and `update`. There is no delete method on `dynamicPhoneAgent`.
 
 ```typescript
+import { BusinessSupportServices } from 'wiil-core-js';
+
 // Create
-const created = await client.dynamicPhoneAgent.create({ ... });
+const created = await client.dynamicPhoneAgent.create({
+  assistantName: 'Nathan',
+  language: 'en',
+  isCustomVoice: false,
+  capabilities: [BusinessSupportServices.APPOINTMENT_MANAGEMENT],
+});
 
 // Update (partial)
 const updated = await client.dynamicPhoneAgent.update({
   id: 'agent_123',
   assistantName: 'Nathan'
 });
-
-// Delete
-const deleted = await client.dynamicPhoneAgent.delete('agent_123');
 ```
 
 ---
@@ -229,24 +254,31 @@ The Dynamic Web Agent API provisions a web-based AI agent with integration snipp
 
 | Field | Type | Description |
 | ----- | ---- | ----------- |
-| `assistantName` | `string` | Name of the AI assistant |
+| `assistantName` | `string` | Name of the AI assistant (max 30 characters) |
 | `websiteUrl` | `string` | URL of the website |
-| `capabilities` | `BusinessSupportServices[]` | Platform services enabled |
+| `communicationType` | `OttCommunicationType` | TEXT, VOICE, or UNIFIED (default: UNIFIED) |
+| `capabilities` | `BusinessSupportServices[]` | Platform services enabled (default: `[]`) |
+| `language` | `string` | Language code (default: `"en"`) |
+| `isCustomVoice` | `boolean` | Whether `voice` is a business-supplied provider voice (default: `false`) |
+
+As with phone agents, the defaulted fields (`communicationType`, `capabilities`, `language`, `isCustomVoice`) are required by the TypeScript type.
 
 ### Optional Fields
 
 | Field | Type | Description |
 | ----- | ---- | ----------- |
-| `communicationType` | `OttCommunicationType` | TEXT, VOICE, or UNIFIED (default: UNIFIED) |
 | `role_template_identifier` | `AgentRoleTemplateIdentifier` | Role/persona for the agent |
-| `language` | `string` | Language code (default: `"en"`) |
+| `widgetConfiguration` | `Record<string, string> \| null` | Custom theme properties for the chat widget (e.g. `{ primaryColor: '#4F46E5' }`) |
 | `instructionConfigurationId` | `string` | Existing instruction config |
 | `knowledgeSourceIds` | `string[]` | Knowledge sources |
+| `textKnowledgeSource` | `{ name?, content } \| null` | New text knowledge source to create and associate (`content` at least 1000 characters) |
 | `voice` | `string` | Voice ID |
-| `providerType` | `SupportedProprietor` | AI model provider |
-| `providerModelId` | `string` | Specific model ID |
-| `sttConfiguration` | `object` | Speech-to-text config |
-| `ttsConfiguration` | `object` | Text-to-speech config |
+| `enableAutomaticLanguageSwitch` | `boolean \| null` | Lets the agent switch to the customer's language |
+| `supportLanguages` | `string[] \| null` | `languageId` values from the agent model's supported languages |
+| `providerType` | `SupportedProprietor \| null` | AI model provider |
+| `providerModelId` | `string \| null` | Specific model ID |
+| `sttConfiguration` | `DynamicSTTModelConfiguration \| null` | Speech-to-text config |
+| `ttsConfiguration` | `DynamicTTSModelConfiguration \| null` | Text-to-speech config |
 
 ### Communication Types
 
@@ -284,14 +316,16 @@ const result = await client.dynamicWebAgent.create({
   websiteUrl: 'https://example.com',
   capabilities: [BusinessSupportServices.APPOINTMENT_MANAGEMENT],
 
-  // Optional - Communication Type
+  // Defaulted fields (required in TypeScript)
   communicationType: OttCommunicationType.UNIFIED,
-
-  // Optional - Role & Language
-  role_template_identifier: AgentRoleTemplateIdentifier.CUSTOMER_SUPPORT_GENERAL,
   language: 'en-US',
+  isCustomVoice: false,
 
-  // Optional - Voice Configuration
+  // Optional - Role & Widget Theme
+  role_template_identifier: AgentRoleTemplateIdentifier.CUSTOMER_SUPPORT_GENERAL,
+  widgetConfiguration: { primaryColor: '#4F46E5' },
+
+  // Optional - Voice Configuration (provide both or neither)
   sttConfiguration: {
     providerType: SupportedProprietor.DEEPGRAM,
     providerModelId: 'nova-2',
@@ -301,14 +335,15 @@ const result = await client.dynamicWebAgent.create({
     providerType: SupportedProprietor.ELEVENLABS,
     providerModelId: 'eleven_turbo_v2',
     languageId: 'en-US',
-    voiceId: 'voice_rachel'
+    voiceId: 'voice_rachel',
+    isCustomVoice: false
   }
 });
 
 console.log('Setup successful:', result.success);
 console.log('Agent Config ID:', result.agentConfigurationId);
 console.log('Integration snippets:');
-result.integrationSnippets.forEach((snippet, i) => {
+(result.integrationSnippets ?? []).forEach((snippet, i) => {
   console.log(`  Snippet ${i + 1}:`, snippet);
 });
 ```
@@ -319,16 +354,18 @@ The `DynamicWebAgentSetupResult` includes:
 
 | Field | Type | Description |
 | ----- | ---- | ----------- |
-| `success` | `boolean` | Whether setup succeeded |
-| `agentConfigurationId` | `string` | Created agent config ID |
-| `instructionConfigurationId` | `string` | Created instruction config ID |
-| `integrationSnippets` | `string[]` | Code snippets for embedding |
+| `id` | `string` | Setup ID (use with `client.dynamicAgentStatus`) |
+| `processingState` | `{ status, progressPercentage, message? }` | `status` is `'pending'`, `'in_progress'`, `'completed'` or `'failed'` |
+| `success` | `boolean \| null \| undefined` | Whether setup succeeded (unset while processing) |
+| `agentConfigurationId` | `string \| null \| undefined` | Created agent config ID |
+| `instructionConfigurationId` | `string \| null \| undefined` | Created instruction config ID |
+| `integrationSnippets` | `string[] \| null \| undefined` | Code snippets for embedding (absent while pending) |
 | `errorMessage` | `string?` | Error message if failed |
-| `metadata` | `object?` | Additional metadata |
+| `metadata` | `Record<string, any> \| null \| undefined` | Additional metadata |
 
 ### Website Integration
 
-Use the returned integration snippets in your HTML:
+Paste the returned `integrationSnippets` into your HTML. The widget embed looks like this:
 
 ```html
 <!DOCTYPE html>
@@ -341,18 +378,33 @@ Use the returned integration snippets in your HTML:
   <h1>Welcome to Our Website</h1>
 
   <!-- WIIL Widget - paste integration snippets here -->
-  <script src="https://cdn.wiil.io/widget.js"></script>
-  <div id="wiil-widget" data-agent="agent_123"></div>
-  <script>WiilWidget.init({ agentId: "agent_123" });</script>
+  <div
+    id="wiil-widget"
+    data-config-id="your-deployment-config-id"
+    data-features="chat,voice"
+  ></div>
+  <script src="https://cdn.wiil.io/public/wiil-widget.js"></script>
+  <script>WiilWidget.init();</script>
 </body>
 </html>
 ```
 
-### CRUD Operations
+### Web Agent Operations
+
+The resource provides `create` and `update`. There is no delete method, and snippets are only returned on the setup result (there is no separate snippets call).
 
 ```typescript
+import { BusinessSupportServices, OttCommunicationType } from 'wiil-core-js';
+
 // Create
-const created = await client.dynamicWebAgent.create({ ... });
+const created = await client.dynamicWebAgent.create({
+  assistantName: 'Sophia',
+  websiteUrl: 'https://example.com',
+  communicationType: OttCommunicationType.UNIFIED,
+  language: 'en',
+  isCustomVoice: false,
+  capabilities: [BusinessSupportServices.APPOINTMENT_MANAGEMENT],
+});
 
 // Update (partial)
 const updated = await client.dynamicWebAgent.update({
@@ -361,11 +413,8 @@ const updated = await client.dynamicWebAgent.update({
   communicationType: OttCommunicationType.TEXT
 });
 
-// Delete
-const deleted = await client.dynamicWebAgent.delete('agent_123');
-
-// Get integration snippets separately
-const snippets = await client.dynamicWebAgent.getIntegrationSnippets('agent_123');
+// Setup status (including snippets) by setup ID
+const status = await client.dynamicAgentStatus.get(created.id);
 ```
 
 ---
@@ -374,9 +423,11 @@ const snippets = await client.dynamicWebAgent.getIntegrationSnippets('agent_123'
 
 ### Partial Updates
 
-Both phone and web agents support partial updates. Only include the fields you want to change, plus the required `id` field.
+Both phone and web agents support partial updates. Only include the fields you want to change, plus the required `id` field. Update inputs have no defaults, so omitted fields keep their stored values. A phone agent's `phoneConfigurationId` cannot be changed after creation.
 
 ```typescript
+import { OttCommunicationType } from 'wiil-core-js';
+
 // Update phone agent
 const updatedPhone = await client.dynamicPhoneAgent.update({
   id: 'agent_123',
@@ -395,6 +446,8 @@ const updatedWeb = await client.dynamicWebAgent.update({
 ### Update Voice Configuration
 
 ```typescript
+import { SupportedProprietor } from 'wiil-core-js';
+
 const updated = await client.dynamicPhoneAgent.update({
   id: 'agent_123',
   sttConfiguration: {
@@ -413,13 +466,73 @@ const updated = await client.dynamicPhoneAgent.update({
 
 ---
 
+## Setup Progress & Polling
+
+Setup runs asynchronously on the platform. By default `create()` polls until the setup reaches `completed` or `failed`, logs progress to the console, and throws a `PollTimeoutError` if it is still running after the timeout.
+
+### Create Options
+
+`create(data, options?)` accepts:
+
+| Option | Type | Default | Description |
+| ------ | ---- | ------- | ----------- |
+| `pollUntilComplete` | `boolean` | `true` | Wait for setup to finish before returning |
+| `pollInterval` | `number` | `5000` | Milliseconds between status checks |
+| `pollTimeout` | `number` | `120000` | Milliseconds before a `PollTimeoutError` is thrown |
+| `onProgress` | `(state: DynamicAgentProcessingState) => void` | - | Called on each poll |
+| `silent` | `boolean` | `false` | Suppress the built-in console logging |
+
+### Checking Status Later
+
+```typescript
+import { BusinessSupportServices } from 'wiil-core-js';
+
+// Return immediately instead of waiting
+const pending = await client.dynamicPhoneAgent.create(
+  {
+    assistantName: 'Sarah',
+    language: 'en',
+    isCustomVoice: false,
+    capabilities: [BusinessSupportServices.APPOINTMENT_MANAGEMENT],
+  },
+  { pollUntilComplete: false }
+);
+console.log('Setup ID:', pending.id, pending.processingState.status);
+
+// Check once
+const status = await client.dynamicAgentStatus.get(pending.id);
+console.log(`Progress: ${status.processingState.progressPercentage}%`);
+
+// Or wait for completion (defaults: 5s interval, 2-minute timeout)
+try {
+  const final = await client.dynamicAgentStatus.poll(pending.id, {
+    interval: 5000,
+    timeout: 120000,
+    onProgress: (state) => console.log(`${state.progressPercentage}% - ${state.message ?? state.status}`),
+  });
+
+  if (final.success && 'phoneNumber' in final && final.phoneNumber) {
+    console.log('Phone:', final.phoneNumber);
+  }
+} catch (error) {
+  // PollTimeoutError is not exported from 'wiil-js'; match it by name
+  if (error instanceof Error && error.name === 'PollTimeoutError') {
+    console.error('Setup still running:', error.message);
+  } else {
+    throw error;
+  }
+}
+```
+
+---
+
 ## Voice Configuration (STT/TTS)
 
 ### Overview
 
 Both phone and web agents support voice interactions through Speech-to-Text (STT) and Text-to-Speech (TTS) configurations.
 
-**Important**: STT and TTS configurations must be provided together or neither. You cannot configure one without the other.
+**Important**: STT and TTS configurations must be provided together or neither when creating an agent. You cannot configure one without the other. The SDK also checks both models against the support model registry before sending the request.
 
 ### STT Configuration
 
@@ -427,7 +540,7 @@ Both phone and web agents support voice interactions through Speech-to-Text (STT
 sttConfiguration: {
   providerType: SupportedProprietor.DEEPGRAM,  // Required
   providerModelId: 'nova-2',                    // Required
-  languageId: 'en-US'                           // Optional, default: 'en'
+  languageId: 'en-US'                           // Default 'en' (required in TypeScript on create)
 }
 ```
 
@@ -437,10 +550,14 @@ sttConfiguration: {
 ttsConfiguration: {
   providerType: SupportedProprietor.ELEVENLABS, // Required
   providerModelId: 'eleven_turbo_v2',           // Required
-  languageId: 'en-US',                          // Optional, default: 'en'
-  voiceId: 'voice_rachel'                       // Optional
+  languageId: 'en-US',                          // Default 'en' (required in TypeScript on create)
+  voiceId: 'voice_rachel',                      // Optional
+  isCustomVoice: false,                         // Default false (required in TypeScript on create)
+  voiceSettings: { stability: 0.75 }            // Optional provider-specific tuning
 }
 ```
+
+On `update()`, `languageId` and `isCustomVoice` are optional and keep their stored values when omitted.
 
 ### Supported Providers
 
@@ -448,13 +565,19 @@ ttsConfiguration: {
 import { SupportedProprietor } from 'wiil-core-js';
 
 // Available providers
-SupportedProprietor.OPENAI      // "OpenAI"
-SupportedProprietor.GOOGLE      // "Google"
-SupportedProprietor.ANTHROPIC   // "Anthropic"
-SupportedProprietor.GROQ        // "Groq"
-SupportedProprietor.DEEPGRAM    // "Deepgram" - Recommended for STT
-SupportedProprietor.ELEVENLABS  // "ElevenLabs" - Recommended for TTS
-SupportedProprietor.CARTESIA    // "Cartesia"
+SupportedProprietor.OPENAI        // "OpenAI"
+SupportedProprietor.GOOGLE        // "Google"
+SupportedProprietor.ANTHROPIC     // "Anthropic"
+SupportedProprietor.GROQ          // "Groq"
+SupportedProprietor.XAI           // "xAI"
+SupportedProprietor.DEEPGRAM      // "Deepgram" - Recommended for STT
+SupportedProprietor.ELEVENLABS    // "ElevenLabs" - Recommended for TTS
+SupportedProprietor.DEEPSEEK      // "DeepSeek"
+SupportedProprietor.CARTESIA      // "Cartesia"
+SupportedProprietor.MICROSOFT     // "Microsoft"
+SupportedProprietor.SONIOX        // "Soniox"
+SupportedProprietor.QWEN          // "Qwen"
+SupportedProprietor.CUSTOM_MODEL  // "Custom Model"
 ```
 
 ### Recommended Configurations
@@ -476,7 +599,8 @@ ttsConfiguration: {
   providerType: SupportedProprietor.ELEVENLABS,
   providerModelId: 'eleven_turbo_v2',
   languageId: 'en-US',
-  voiceId: 'voice_rachel'  // Choose appropriate voice
+  voiceId: 'voice_rachel',  // Choose appropriate voice
+  isCustomVoice: false
 }
 ```
 
@@ -507,25 +631,36 @@ Capabilities define which platform services (tools) the agent can use:
 import { BusinessSupportServices } from 'wiil-core-js';
 
 // Available capabilities
-BusinessSupportServices.APPOINTMENT_MANAGEMENT    // Appointment scheduling
-BusinessSupportServices.INVENTORY_MANAGEMENT      // Inventory tracking
-BusinessSupportServices.MENU_ORDER_MANAGEMENT     // Restaurant menu orders
-BusinessSupportServices.PRODUCT_ORDER_MANAGEMENT  // Product/retail orders
-BusinessSupportServices.RESERVATION_MANAGEMENT    // Table/room reservations
-BusinessSupportServices.PROPERTY_MANAGEMENT       // Property listings
-BusinessSupportServices.NONE                      // No business services
+BusinessSupportServices.APPOINTMENT_MANAGEMENT         // Appointment scheduling
+BusinessSupportServices.MENU_ORDER_MANAGEMENT          // Restaurant menu orders
+BusinessSupportServices.PRODUCT_ORDER_MANAGEMENT       // Product/retail orders
+BusinessSupportServices.TABLE_RESERVATION_MANAGEMENT   // Table reservations
+BusinessSupportServices.ROOM_RESERVATION_MANAGEMENT    // Room reservations
+BusinessSupportServices.RENTAL_RESERVATION_MANAGEMENT  // Rental reservations
+BusinessSupportServices.PROPERTY_MANAGEMENT            // Property listings
+BusinessSupportServices.MEMBERSHIP_MANAGEMENT          // Memberships and subscriptions
+BusinessSupportServices.RESERVATION_MANAGEMENT         // Legacy combined reservations (prefer the specific values above)
+BusinessSupportServices.NONE                           // No business services
 ```
+
+Values are lowercase strings, e.g. `BusinessSupportServices.APPOINTMENT_MANAGEMENT === 'appointment_management'`.
 
 ### Example: E-commerce Support Agent
 
 ```typescript
+import {
+  AgentRoleTemplateIdentifier,
+  BusinessSupportServices,
+  OttCommunicationType
+} from 'wiil-core-js';
+
 const result = await client.dynamicWebAgent.create({
   assistantName: 'Ava',
   websiteUrl: 'https://shop.example.com',
-  capabilities: [
-    BusinessSupportServices.PRODUCT_ORDER_MANAGEMENT,
-    BusinessSupportServices.INVENTORY_MANAGEMENT
-  ],
+  communicationType: OttCommunicationType.TEXT,
+  language: 'en',
+  isCustomVoice: false,
+  capabilities: [BusinessSupportServices.PRODUCT_ORDER_MANAGEMENT],
   role_template_identifier: AgentRoleTemplateIdentifier.CUSTOMER_SUPPORT_GENERAL
 });
 ```
@@ -533,10 +668,14 @@ const result = await client.dynamicWebAgent.create({
 ### Example: Restaurant Agent
 
 ```typescript
+import { AgentRoleTemplateIdentifier, BusinessSupportServices } from 'wiil-core-js';
+
 const result = await client.dynamicPhoneAgent.create({
   assistantName: 'Mia',
+  language: 'en',
+  isCustomVoice: false,
   capabilities: [
-    BusinessSupportServices.RESERVATION_MANAGEMENT,
+    BusinessSupportServices.TABLE_RESERVATION_MANAGEMENT,
     BusinessSupportServices.MENU_ORDER_MANAGEMENT
   ],
   role_template_identifier: AgentRoleTemplateIdentifier.CUSTOMER_SUPPORT_GENERAL
@@ -555,15 +694,18 @@ import {
   WiilValidationError,
   WiilNetworkError
 } from 'wiil-js';
+import { BusinessSupportServices } from 'wiil-core-js';
 
 try {
   const result = await client.dynamicPhoneAgent.create({
     assistantName: 'Liam',
+    language: 'en',
+    isCustomVoice: false,
     capabilities: [BusinessSupportServices.APPOINTMENT_MANAGEMENT]
   });
 } catch (error) {
   if (error instanceof WiilValidationError) {
-    // Invalid input data
+    // Invalid input data (checked by the SDK before the request is sent)
     console.error('Validation failed:', error.details);
   } else if (error instanceof WiilAPIError) {
     // API returned an error
@@ -571,6 +713,9 @@ try {
   } else if (error instanceof WiilNetworkError) {
     // Network connectivity issue
     console.error('Network error:', error.message);
+  } else if (error instanceof Error && error.name === 'PollTimeoutError') {
+    // Setup did not finish within pollTimeout
+    console.error('Setup timed out:', error.message);
   }
 }
 ```
@@ -579,31 +724,39 @@ try {
 
 | Error | Cause | Solution |
 | ----- | ----- | -------- |
-| 400 Bad Request | Invalid input data | Check required fields and enum values |
-| 401 Unauthorized | Invalid API key | Verify API key is correct and active |
-| 404 Not Found | Agent ID doesn't exist | Verify the agent ID is correct |
-| 422 Validation Error | STT/TTS mismatch | Provide both STT and TTS configs together |
+| `WiilValidationError` | Invalid input, STT/TTS mismatch, or STT/TTS model not in the support registry (raised by the SDK before the create request) | Check required fields and enum values; provide both STT and TTS configs with supported models |
+| `WiilAPIError` 400 | Input rejected by the API | Check required fields and enum values |
+| `WiilAPIError` 401 | Invalid API key | Verify API key is correct and active |
+| `WiilAPIError` 404 | Agent ID doesn't exist | Verify the agent ID is correct |
+| `PollTimeoutError` | Setup still running after `pollTimeout` | Increase `pollTimeout` or check later with `client.dynamicAgentStatus` |
 
 ### STT/TTS Validation
 
-Both configurations must be provided together or neither:
+Both configurations must be provided together or neither. Providing only one fails schema validation in the SDK and throws `WiilValidationError` before the create request is sent:
 
 ```typescript
-// Valid: Both provided
-{
-  sttConfiguration: { ... },
-  ttsConfiguration: { ... }
-}
+import { WiilValidationError } from 'wiil-js';
+import { SupportedProprietor } from 'wiil-core-js';
 
-// Valid: Neither provided
-{
-  // No STT/TTS config
-}
-
-// Invalid: Only one provided - will throw validation error
-{
-  sttConfiguration: { ... }
-  // Missing ttsConfiguration
+try {
+  await client.dynamicPhoneAgent.create({
+    assistantName: 'Liam',
+    language: 'en',
+    isCustomVoice: false,
+    capabilities: [],
+    sttConfiguration: {
+      providerType: SupportedProprietor.DEEPGRAM,
+      providerModelId: 'nova-2',
+      languageId: 'en'
+    }
+    // Missing ttsConfiguration
+  });
+} catch (error) {
+  if (error instanceof WiilValidationError) {
+    // details holds the schema issues, including
+    // "Both sttConfiguration and ttsConfiguration must be provided together, or neither"
+    console.error(error.message, error.details);
+  }
 }
 ```
 
@@ -638,11 +791,11 @@ capabilities: [BusinessSupportServices.APPOINTMENT_MANAGEMENT]
 // Avoid - enabling everything
 capabilities: [
   BusinessSupportServices.APPOINTMENT_MANAGEMENT,
-  BusinessSupportServices.INVENTORY_MANAGEMENT,
   BusinessSupportServices.MENU_ORDER_MANAGEMENT,
   BusinessSupportServices.PRODUCT_ORDER_MANAGEMENT,
-  BusinessSupportServices.RESERVATION_MANAGEMENT,
-  BusinessSupportServices.PROPERTY_MANAGEMENT
+  BusinessSupportServices.TABLE_RESERVATION_MANAGEMENT,
+  BusinessSupportServices.PROPERTY_MANAGEMENT,
+  BusinessSupportServices.MEMBERSHIP_MANAGEMENT
 ]
 ```
 
@@ -674,11 +827,13 @@ capabilities: [
 Always implement comprehensive error handling in production:
 
 ```typescript
-async function createAgent() {
-  try {
-    const result = await client.dynamicPhoneAgent.create({ ... });
+import type { DynamicPhoneAgentSetup } from 'wiil-core-js';
 
-    if (!result.success) {
+async function createAgent(setup: DynamicPhoneAgentSetup) {
+  try {
+    const result = await client.dynamicPhoneAgent.create(setup);
+
+    if (result.processingState.status === 'failed' || !result.success) {
       console.error('Setup failed:', result.errorMessage);
       return null;
     }

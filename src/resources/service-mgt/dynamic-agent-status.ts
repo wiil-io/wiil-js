@@ -67,8 +67,11 @@ export class PollTimeoutError extends Error {
  * // Create a dynamic agent (returns immediately)
  * const result = await client.dynamicPhoneAgent.create({
  *   assistantName: 'Support Agent',
+ *   language: 'en',
+ *   isCustomVoice: false,
  *   capabilities: [BusinessSupportServices.APPOINTMENT_MANAGEMENT],
- * });
+ *   phoneConfigurationId: 'phone_config_123'
+ * }, { pollUntilComplete: false });
  *
  * // Poll until setup completes
  * const final = await client.dynamicAgentStatus.poll(result.id, {

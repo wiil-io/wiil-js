@@ -1,5 +1,5 @@
 /**
- * @fileoverview Floor Plan Sections resource for managing seating sections and table placements.
+ * @fileoverview Floor Plan Sections resource for managing seating sections.
  * @module resources/reservation-mgt/floor-plan-sections
  */
 
@@ -9,11 +9,6 @@ import {
   CreateSectionSchema,
   UpdateSection,
   UpdateSectionSchema,
-  TablePlacement,
-  CreateTablePlacement,
-  CreateTablePlacementSchema,
-  UpdateTablePlacement,
-  UpdateTablePlacementSchema,
   PaginatedResultType,
   PaginationRequest,
 } from 'wiil-core-js';
@@ -24,9 +19,10 @@ import { HttpClient } from '../../../client/HttpClient';
  *
  * @remarks
  * Provides methods for creating, retrieving, updating, and listing floor plan
- * sections and their table placements. Sections represent named seating areas
- * within a floor plan, containing table positions and capacity information.
- * All methods require proper authentication via API key.
+ * sections. Sections represent named seating areas within a floor plan; a
+ * section's table placements are carried in its `tables` field and are managed
+ * by creating or updating the section. All methods require proper
+ * authentication via API key.
  *
  * @example
  * ```typescript
@@ -139,36 +135,6 @@ export class FloorPlanSectionsResource {
   }
 
   /**
-   * Retrieves sections by location.
-   *
-   * @param locationId - Location ID
-   * @param params - Optional pagination parameters
-   * @returns Promise resolving to paginated list of sections
-   *
-   * @throws {@link WiilAPIError} - When the API returns an error
-   * @throws {@link WiilNetworkError} - When network communication fails
-   *
-   * @example
-   * ```typescript
-   * const sections = await client.floorPlanSections.getByLocation('loc_123');
-   * console.log(`Found ${sections.meta.totalCount} sections`);
-   * ```
-   */
-  public async getByLocation(
-    locationId: string,
-    params?: Partial<PaginationRequest>
-  ): Promise<PaginatedResultType<Section>> {
-    const queryParams = new URLSearchParams();
-
-    if (params?.page) queryParams.append('page', params.page.toString());
-    if (params?.pageSize) queryParams.append('pageSize', params.pageSize.toString());
-
-    const path = `${this.resource_path}/by-location/${locationId}${queryParams.toString() ? `?${queryParams.toString()}` : ''}`;
-
-    return this.http.get<PaginatedResultType<Section>>(path);
-  }
-
-  /**
    * Updates an existing section.
    *
    * @param data - Section update data (must include id)
@@ -242,131 +208,5 @@ export class FloorPlanSectionsResource {
     const path = `${this.resource_path}${queryParams.toString() ? `?${queryParams.toString()}` : ''}`;
 
     return this.http.get<PaginatedResultType<Section>>(path);
-  }
-
-  // ============================================================
-  // Table Placement Methods
-  // ============================================================
-
-  /**
-   * Adds a table placement to a section.
-   *
-   * @param sectionId - Section ID
-   * @param data - Table placement data
-   * @returns Promise resolving to the created table placement
-   *
-   * @throws {@link WiilValidationError} - When input validation fails
-   * @throws {@link WiilAPIError} - When the API returns an error
-   * @throws {@link WiilNetworkError} - When network communication fails
-   *
-   * @example
-   * ```typescript
-   * const placement = await client.floorPlanSections.addTablePlacement('sec_123', {
-   *   tableResourceId: 'res_456',
-   *   floorPlanSectionId: 'sec_123',
-   *   number: 'T1',
-   *   x: 100,
-   *   y: 200,
-   *   width: 80,
-   *   height: 80,
-   *   shape: 'round',
-   *   minParty: 2,
-   *   maxParty: 4
-   * });
-   * ```
-   */
-  public async addTablePlacement(
-    sectionId: string,
-    data: CreateTablePlacement
-  ): Promise<TablePlacement> {
-    return this.http.post<CreateTablePlacement, TablePlacement>(
-      `${this.resource_path}/${sectionId}/tables`,
-      data,
-      CreateTablePlacementSchema
-    );
-  }
-
-  /**
-   * Retrieves a table placement by ID.
-   *
-   * @param sectionId - Section ID
-   * @param placementId - Table placement ID
-   * @returns Promise resolving to the table placement
-   *
-   * @throws {@link WiilAPIError} - When the placement is not found or API returns an error
-   * @throws {@link WiilNetworkError} - When network communication fails
-   *
-   * @example
-   * ```typescript
-   * const placement = await client.floorPlanSections.getTablePlacement('sec_123', 'tp_456');
-   * console.log('Table:', placement.number);
-   * ```
-   */
-  public async getTablePlacement(
-    sectionId: string,
-    placementId: string
-  ): Promise<TablePlacement> {
-    return this.http.get<TablePlacement>(
-      `${this.resource_path}/${sectionId}/tables/${placementId}`
-    );
-  }
-
-  /**
-   * Updates a table placement.
-   *
-   * @param sectionId - Section ID
-   * @param data - Table placement update data (must include id)
-   * @returns Promise resolving to the updated table placement
-   *
-   * @throws {@link WiilValidationError} - When input validation fails
-   * @throws {@link WiilAPIError} - When the placement is not found or API returns an error
-   * @throws {@link WiilNetworkError} - When network communication fails
-   *
-   * @example
-   * ```typescript
-   * const updated = await client.floorPlanSections.updateTablePlacement('sec_123', {
-   *   id: 'tp_456',
-   *   x: 150,
-   *   y: 250,
-   *   maxParty: 6
-   * });
-   * ```
-   */
-  public async updateTablePlacement(
-    sectionId: string,
-    data: UpdateTablePlacement
-  ): Promise<TablePlacement> {
-    return this.http.patch<UpdateTablePlacement, TablePlacement>(
-      `${this.resource_path}/${sectionId}/tables`,
-      data,
-      UpdateTablePlacementSchema
-    );
-  }
-
-  /**
-   * Removes a table placement from a section.
-   *
-   * @param sectionId - Section ID
-   * @param placementId - Table placement ID
-   * @returns Promise resolving to boolean indicating deletion success
-   *
-   * @throws {@link WiilAPIError} - When the placement is not found or API returns an error
-   * @throws {@link WiilNetworkError} - When network communication fails
-   *
-   * @example
-   * ```typescript
-   * const removed = await client.floorPlanSections.removeTablePlacement('sec_123', 'tp_456');
-   * if (removed) {
-   *   console.log('Table placement removed');
-   * }
-   * ```
-   */
-  public async removeTablePlacement(
-    sectionId: string,
-    placementId: string
-  ): Promise<boolean> {
-    return this.http.delete<boolean>(
-      `${this.resource_path}/${sectionId}/tables/${placementId}`
-    );
   }
 }

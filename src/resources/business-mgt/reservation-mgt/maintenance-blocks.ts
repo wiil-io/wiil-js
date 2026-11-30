@@ -30,11 +30,12 @@ const BATCH_LIMIT = 50;
  * ```typescript
  * const client = new WiilClient({ apiKey: 'your-api-key' });
  *
- * // Block a room for maintenance
+ * // Block a room for maintenance (dates are Unix epoch seconds)
+ * const now = Math.floor(Date.now() / 1000);
  * const block = await client.maintenanceBlocks.create({
  *   resourceInstanceId: 'ri_123',
- *   startDate: Date.now(),
- *   endDate: Date.now() + 86400000, // 24 hours
+ *   startDate: now,
+ *   endDate: now + 86400, // 24 hours
  *   reason: 'Deep cleaning'
  * });
  * ```
@@ -66,11 +67,12 @@ export class MaintenanceBlocksResource {
    *
    * @example
    * ```typescript
+   * const now = Math.floor(Date.now() / 1000);
    * const block = await client.maintenanceBlocks.create({
    *   locationId: 'loc_123',
    *   resourceInstanceId: 'ri_456',
-   *   startDate: Date.now(),
-   *   endDate: Date.now() + 172800000, // 48 hours
+   *   startDate: now,
+   *   endDate: now + 172800, // 48 hours
    *   reason: 'HVAC repair'
    * });
    * ```
@@ -165,9 +167,10 @@ export class MaintenanceBlocksResource {
   /**
    * Retrieves maintenance blocks within a date range.
    *
-   * @param startDate - Range start timestamp
-   * @param endDate - Range end timestamp
+   * @param startDate - Range start as Unix epoch seconds
+   * @param endDate - Range end as Unix epoch seconds
    * @param params - Optional pagination parameters
+   * @param locationId - Optional location ID filter
    * @returns Promise resolving to paginated list of maintenance blocks
    *
    * @throws {@link WiilAPIError} - When the API returns an error
@@ -175,15 +178,17 @@ export class MaintenanceBlocksResource {
    *
    * @example
    * ```typescript
-   * const nextWeek = Date.now() + 7 * 24 * 60 * 60 * 1000;
-   * const blocks = await client.maintenanceBlocks.getByDateRange(Date.now(), nextWeek);
+   * const now = Math.floor(Date.now() / 1000);
+   * const nextWeek = now + 7 * 24 * 60 * 60;
+   * const blocks = await client.maintenanceBlocks.getByDateRange(now, nextWeek);
    * console.log(`Found ${blocks.meta.totalCount} scheduled maintenance blocks`);
    * ```
    */
   public async getByDateRange(
     startDate: number,
     endDate: number,
-    params?: Partial<PaginationRequest>
+    params?: Partial<PaginationRequest>,
+    locationId?: string
   ): Promise<PaginatedResultType<MaintenanceBlock>> {
     const queryParams = new URLSearchParams();
     queryParams.append('startDate', startDate.toString());
@@ -191,6 +196,7 @@ export class MaintenanceBlocksResource {
 
     if (params?.page) queryParams.append('page', params.page.toString());
     if (params?.pageSize) queryParams.append('pageSize', params.pageSize.toString());
+    if (locationId) queryParams.append('locationId', locationId);
 
     const path = `${this.resource_path}/by-date-range?${queryParams.toString()}`;
 
@@ -211,7 +217,7 @@ export class MaintenanceBlocksResource {
    * ```typescript
    * const updated = await client.maintenanceBlocks.update({
    *   id: 'mb_123',
-   *   endDate: Date.now() + 259200000, // Extend to 72 hours
+   *   endDate: Math.floor(Date.now() / 1000) + 259200, // Extend to 72 hours
    *   reason: 'Extended maintenance - parts delayed'
    * });
    * ```

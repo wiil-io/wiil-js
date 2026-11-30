@@ -9,7 +9,6 @@ import {
   CreateBusinessServiceSchema,
   UpdateBusinessService,
   UpdateBusinessServiceSchema,
-  BusinessServiceCatalog,
   PaginatedResultType,
   PaginationRequest,
 } from 'wiil-core-js';
@@ -24,9 +23,8 @@ const BATCH_LIMIT = 50;
  * @remarks
  * Provides methods for creating, retrieving, updating, deleting, and listing
  * business services. Business services represent the services offered by a business
- * within an organization (e.g., haircut, massage, consultation). Supports QR code
- * generation for service appointment booking. All methods require proper authentication
- * via API key.
+ * within an organization (e.g., haircut, massage, consultation). All methods require
+ * proper authentication via API key.
  *
  * @example
  * ```typescript
@@ -55,9 +53,6 @@ const BATCH_LIMIT = 50;
  *   page: 1,
  *   pageSize: 20
  * });
- *
- * // Get service catalog
- * const catalog = await client.businessServices.getCatalog();
  *
  * // Delete a business service
  * const deleted = await client.businessServices.delete('service_123');
@@ -95,6 +90,7 @@ export class BusinessServicesResource {
    *   description: '60-minute therapeutic massage',
    *   duration: 60,
    *   price: 80.00,
+   *   taxRuleIds: ['tax_rule_123'],
    *   metadata: {
    *     category: 'wellness',
    *     therapist: 'certified'
@@ -227,33 +223,6 @@ export class BusinessServicesResource {
     const path = `${this.resource_path}${queryParams.toString() ? `?${queryParams.toString()}` : ''}`;
 
     return this.http.get<PaginatedResultType<BusinessService>>(path);
-  }
-
-  /**
-   * Retrieves the complete service catalog organized by categories.
-   *
-   * @returns Promise resolving to the service catalog with categories and services
-   *
-   * @throws {@link WiilAPIError} - When the API returns an error
-   * @throws {@link WiilNetworkError} - When network communication fails
-   *
-   * @remarks
-   * Returns all service categories with their associated business services.
-   * Useful for displaying a structured service menu to customers.
-   *
-   * @example
-   * ```typescript
-   * const catalog = await client.businessServices.getCatalog();
-   * catalog.forEach(entry => {
-   *   console.log('Category:', entry.serviceCategory.name);
-   *   entry.services.forEach(service => {
-   *     console.log(`  - ${service.name}: $${service.basePrice}`);
-   *   });
-   * });
-   * ```
-   */
-  public async getCatalog(): Promise<BusinessServiceCatalog> {
-    return this.http.get<BusinessServiceCatalog>(`${this.resource_path}/catalog`);
   }
 
   /**

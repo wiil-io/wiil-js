@@ -157,7 +157,7 @@ describe('RoomAssignmentsResource', () => {
       };
 
       nock(BASE_URL)
-        .get('/room-assignments/by-room-instance/ri_789')
+        .get('/room-assignments/by-room/ri_789')
         .matchHeader('X-Wiil-Api-Key', API_KEY)
         .reply(200, {
           success: true,
@@ -172,39 +172,23 @@ describe('RoomAssignmentsResource', () => {
     });
   });
 
-  describe('getByStatus', () => {
-    it('should retrieve room assignments by status', async () => {
-      const mockAssignments: RoomAssignment[] = [
-        {
-          id: 'ra_123',
-          locationId: 'loc_123',
-          reservationId: 'res_456',
-          roomInstanceId: 'ri_789',
-          slotStart: Date.now(),
-          slotEnd: Date.now() + 86400000,
-          assignmentType: RoomAssignmentType.SOFT,
-          status: RoomAssignmentStatus.ASSIGNED,
-          assignedAt: Date.now(),
-          createdAt: Date.now(),
-          updatedAt: Date.now(),
-        },
-      ];
-
+  describe('getActive', () => {
+    it('should retrieve room assignments active within a time range', async () => {
       const mockResponse: PaginatedResultType<RoomAssignment> = {
-        data: mockAssignments,
+        data: [],
         meta: {
           page: 1,
           pageSize: 20,
-          totalCount: 1,
-          totalPages: 1,
+          totalCount: 0,
+          totalPages: 0,
           hasNextPage: false,
           hasPreviousPage: false,
         },
       };
 
       nock(BASE_URL)
-        .get('/room-assignments/by-status')
-        .query({ status: RoomAssignmentStatus.ASSIGNED })
+        .get('/room-assignments/active')
+        .query({ checkIn: '1767225600000', checkOut: '1767312000000', locationId: 'loc_123' })
         .matchHeader('X-Wiil-Api-Key', API_KEY)
         .reply(200, {
           success: true,
@@ -212,10 +196,28 @@ describe('RoomAssignmentsResource', () => {
           metadata: { timestamp: Date.now(), version: 'v1' },
         });
 
-      const result = await client.roomAssignments.getByStatus(RoomAssignmentStatus.ASSIGNED);
+      const result = await client.roomAssignments.getActive(1767225600000, 1767312000000, 'loc_123');
 
-      expect(result.data).toHaveLength(1);
-      expect(result.data[0].status).toBe(RoomAssignmentStatus.ASSIGNED);
+      expect(result.data).toHaveLength(0);
+    });
+
+    it('should omit the location filter when not provided', async () => {
+      nock(BASE_URL)
+        .get('/room-assignments/active')
+        .query({ checkIn: '1767225600000', checkOut: '1767312000000' })
+        .matchHeader('X-Wiil-Api-Key', API_KEY)
+        .reply(200, {
+          success: true,
+          data: {
+            data: [],
+            meta: { page: 1, pageSize: 20, totalCount: 0, totalPages: 0, hasNextPage: false, hasPreviousPage: false },
+          },
+          metadata: { timestamp: Date.now(), version: 'v1' },
+        });
+
+      const result = await client.roomAssignments.getActive(1767225600000, 1767312000000);
+
+      expect(result.meta.totalCount).toBe(0);
     });
   });
 

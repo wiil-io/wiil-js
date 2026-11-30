@@ -15,9 +15,6 @@ import {
   RentalReservationSlotQueryResponse,
 } from 'wiil-core-js';
 import { HttpClient } from '../../../client/HttpClient';
-import { WiilValidationError } from '../../../errors/WiilError';
-
-const BATCH_LIMIT = 50;
 
 /**
  * Resource class for managing rental reservations in the WIIL Platform.
@@ -124,30 +121,6 @@ export class RentalReservationsResource {
   }
 
   /**
-   * Retrieves rental reservations by tier ID.
-   *
-   * @param tierId - Rental tier ID
-   * @param params - Optional pagination parameters
-   * @returns Promise resolving to paginated list of reservations
-   *
-   * @throws {@link WiilAPIError} - When the API returns an error
-   * @throws {@link WiilNetworkError} - When network communication fails
-   */
-  public async getByTier(
-    tierId: string,
-    params?: Partial<PaginationRequest>
-  ): Promise<PaginatedResultType<RentalReservation>> {
-    const queryParams = new URLSearchParams();
-
-    if (params?.page) queryParams.append('page', params.page.toString());
-    if (params?.pageSize) queryParams.append('pageSize', params.pageSize.toString());
-
-    const path = `${this.resource_path}/by-tier/${tierId}${queryParams.toString() ? `?${queryParams.toString()}` : ''}`;
-
-    return this.http.get<PaginatedResultType<RentalReservation>>(path);
-  }
-
-  /**
    * Retrieves rental reservations by date range.
    *
    * @param startAt - Start timestamp filter
@@ -165,8 +138,8 @@ export class RentalReservationsResource {
   ): Promise<PaginatedResultType<RentalReservation>> {
     const queryParams = new URLSearchParams();
 
-    queryParams.append('startAt', startAt.toString());
-    queryParams.append('endAt', endAt.toString());
+    queryParams.append('start', startAt.toString());
+    queryParams.append('end', endAt.toString());
     if (params?.page) queryParams.append('page', params.page.toString());
     if (params?.pageSize) queryParams.append('pageSize', params.pageSize.toString());
 
@@ -222,9 +195,9 @@ export class RentalReservationsResource {
    * @throws {@link WiilNetworkError} - When network communication fails
    */
   public async cancel(id: string, reason?: string): Promise<RentalReservation> {
-    return this.http.post<{ reason?: string }, RentalReservation>(
+    return this.http.post<{ cancelReason?: string }, RentalReservation>(
       `${this.resource_path}/${id}/cancel`,
-      { reason }
+      reason !== undefined ? { cancelReason: reason } : {}
     );
   }
 
@@ -266,6 +239,10 @@ export class RentalReservationsResource {
   /**
    * Retrieves available rental reservation time slots for a given date.
    *
+   * @remarks
+   * Provide exactly one of `durationMinutes` (hourly pricing) or
+   * `pricingOptionId` (fixed-option pricing).
+   *
    * @param request - Slot query request parameters
    * @returns Promise resolving to available rental slots
    *
@@ -281,48 +258,11 @@ export class RentalReservationsResource {
     if (request.maxResults) queryParams.append('maxResults', request.maxResults.toString());
     if (request.locationId) queryParams.append('locationId', request.locationId);
     if (request.resourceId) queryParams.append('resourceId', request.resourceId);
-    if (request.returnDate) queryParams.append('returnDate', request.returnDate);
-    if (request.tierId) queryParams.append('tierId', request.tierId);
     if (request.durationMinutes) queryParams.append('durationMinutes', request.durationMinutes.toString());
+    if (request.pricingOptionId) queryParams.append('pricingOptionId', request.pricingOptionId);
 
     return this.http.get<RentalReservationSlotQueryResponse>(
       `${this.resource_path}/available-slots?${queryParams.toString()}`
-    );
-  }
-
-  /**
-   * Creates multiple rental reservations in a single batch request.
-   *
-   * @param data - Array of reservation data (maximum 50 items)
-   * @returns Promise resolving to paginated result of created reservations
-   *
-   * @throws {@link WiilValidationError} - When input validation fails or batch limit exceeded
-   * @throws {@link WiilAPIError} - When the API returns an error
-   * @throws {@link WiilNetworkError} - When network communication fails
-   */
-  public async createBatch(
-    data: CreateRentalReservation[]
-  ): Promise<PaginatedResultType<RentalReservation>> {
-    if (data.length > BATCH_LIMIT) {
-      throw new WiilValidationError(
-        `Batch size exceeds maximum limit of ${BATCH_LIMIT}`,
-        [{ path: ['data'], message: `Array length ${data.length} exceeds maximum of ${BATCH_LIMIT}` }]
-      );
-    }
-
-    for (let i = 0; i < data.length; i++) {
-      const validation = CreateRentalReservationSchema.safeParse(data[i]);
-      if (!validation.success) {
-        throw new WiilValidationError(
-          `Validation failed for item at index ${i}`,
-          validation.error.issues
-        );
-      }
-    }
-
-    return this.http.post<CreateRentalReservation[], PaginatedResultType<RentalReservation>>(
-      `${this.resource_path}/batch`,
-      data
     );
   }
 }

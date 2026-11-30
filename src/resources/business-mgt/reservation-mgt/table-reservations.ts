@@ -15,9 +15,6 @@ import {
   TableReservationSlotQueryResponse,
 } from 'wiil-core-js';
 import { HttpClient } from '../../../client/HttpClient';
-import { WiilValidationError } from '../../../errors/WiilError';
-
-const BATCH_LIMIT = 50;
 
 /**
  * Resource class for managing table reservations in the WIIL Platform.
@@ -140,8 +137,8 @@ export class TableReservationsResource {
   ): Promise<PaginatedResultType<TableReservation>> {
     const queryParams = new URLSearchParams();
 
-    queryParams.append('startTime', startTime.toString());
-    queryParams.append('endTime', endTime.toString());
+    queryParams.append('start', startTime.toString());
+    queryParams.append('end', endTime.toString());
     if (params?.page) queryParams.append('page', params.page.toString());
     if (params?.pageSize) queryParams.append('pageSize', params.pageSize.toString());
 
@@ -180,9 +177,9 @@ export class TableReservationsResource {
    * @throws {@link WiilNetworkError} - When network communication fails
    */
   public async cancel(id: string, reason?: string): Promise<TableReservation> {
-    return this.http.post<{ reason?: string }, TableReservation>(
+    return this.http.post<{ cancelReason?: string }, TableReservation>(
       `${this.resource_path}/${id}/cancel`,
-      { reason }
+      reason !== undefined ? { cancelReason: reason } : {}
     );
   }
 
@@ -245,42 +242,6 @@ export class TableReservationsResource {
 
     return this.http.get<TableReservationSlotQueryResponse>(
       `${this.resource_path}/available-slots?${queryParams.toString()}`
-    );
-  }
-
-  /**
-   * Creates multiple table reservations in a single batch request.
-   *
-   * @param data - Array of reservation data (maximum 50 items)
-   * @returns Promise resolving to paginated result of created reservations
-   *
-   * @throws {@link WiilValidationError} - When input validation fails or batch limit exceeded
-   * @throws {@link WiilAPIError} - When the API returns an error
-   * @throws {@link WiilNetworkError} - When network communication fails
-   */
-  public async createBatch(
-    data: CreateTableReservation[]
-  ): Promise<PaginatedResultType<TableReservation>> {
-    if (data.length > BATCH_LIMIT) {
-      throw new WiilValidationError(
-        `Batch size exceeds maximum limit of ${BATCH_LIMIT}`,
-        [{ path: ['data'], message: `Array length ${data.length} exceeds maximum of ${BATCH_LIMIT}` }]
-      );
-    }
-
-    for (let i = 0; i < data.length; i++) {
-      const validation = CreateTableReservationSchema.safeParse(data[i]);
-      if (!validation.success) {
-        throw new WiilValidationError(
-          `Validation failed for item at index ${i}`,
-          validation.error.issues
-        );
-      }
-    }
-
-    return this.http.post<CreateTableReservation[], PaginatedResultType<TableReservation>>(
-      `${this.resource_path}/batch`,
-      data
     );
   }
 }

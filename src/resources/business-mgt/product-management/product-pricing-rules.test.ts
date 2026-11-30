@@ -5,7 +5,13 @@
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import nock from 'nock';
 import { WiilClient } from '../../../client/WiilClient';
-import { ProductPricingRule, PaginatedResultType } from 'wiil-core-js';
+import {
+  ProductPricingRule,
+  CreateProductPricingRule,
+  PaginatedResultType,
+  PricingChannel,
+  BusinessIntegrationProvider,
+} from 'wiil-core-js';
 import { WiilAPIError, WiilValidationError } from '../../../errors/WiilError';
 
 const BASE_URL = 'https://api.wiil.io/v1';
@@ -32,8 +38,8 @@ describe('ProductPricingRulesResource', () => {
         discountId: 'discount_123',
         condition: {
           productSetId: 'set_summer',
-          quantityMin: 1,
-          quantityMax: 10,
+          daysOfWeek: [],
+          channel: PricingChannel.ALL,
         },
         effectiveFrom: Date.now(),
         effectiveTo: Date.now() + 30 * 24 * 60 * 60 * 1000, // 30 days later
@@ -47,8 +53,8 @@ describe('ProductPricingRulesResource', () => {
         discountId: 'discount_123',
         condition: {
           productSetId: 'set_summer',
-          quantityMin: 1,
-          quantityMax: 10,
+          daysOfWeek: [],
+          channel: PricingChannel.ALL,
         },
         effectiveFrom: input.effectiveFrom,
         effectiveTo: input.effectiveTo,
@@ -82,6 +88,8 @@ describe('ProductPricingRulesResource', () => {
         discountId: 'discount_basic',
         condition: {
           productSetId: 'set_all',
+          daysOfWeek: [],
+          channel: PricingChannel.ALL,
         },
         isActive: true,
       };
@@ -92,6 +100,8 @@ describe('ProductPricingRulesResource', () => {
         discountId: 'discount_basic',
         condition: {
           productSetId: 'set_all',
+          daysOfWeek: [],
+          channel: PricingChannel.ALL,
         },
         isActive: true,
         createdAt: Date.now(),
@@ -120,10 +130,20 @@ describe('ProductPricingRulesResource', () => {
         discountId: 'discount_mc',
         condition: {
           productSetId: 'set_electronics',
+          daysOfWeek: [],
+          channel: PricingChannel.ALL,
         },
         channelMappings: [
-          { channelId: 'shopify', externalPricingRuleId: 'shopify_promo_123' },
-          { channelId: 'amazon', externalPricingRuleId: 'amazon_promo_456' },
+          {
+            businessIntegrationConfigurationId: 'integration_shopify',
+            businessIntegrationProvider: BusinessIntegrationProvider.SHOPIFY,
+            externalPricingRuleId: 'shopify_promo_123',
+          },
+          {
+            businessIntegrationConfigurationId: 'integration_square',
+            businessIntegrationProvider: BusinessIntegrationProvider.SQUARE,
+            externalPricingRuleId: 'square_promo_456',
+          },
         ],
         isActive: true,
       };
@@ -134,10 +154,20 @@ describe('ProductPricingRulesResource', () => {
         discountId: 'discount_mc',
         condition: {
           productSetId: 'set_electronics',
+          daysOfWeek: [],
+          channel: PricingChannel.ALL,
         },
         channelMappings: [
-          { channelId: 'shopify', externalPricingRuleId: 'shopify_promo_123' },
-          { channelId: 'amazon', externalPricingRuleId: 'amazon_promo_456' },
+          {
+            businessIntegrationConfigurationId: 'integration_shopify',
+            businessIntegrationProvider: BusinessIntegrationProvider.SHOPIFY,
+            externalPricingRuleId: 'shopify_promo_123',
+          },
+          {
+            businessIntegrationConfigurationId: 'integration_square',
+            businessIntegrationProvider: BusinessIntegrationProvider.SQUARE,
+            externalPricingRuleId: 'square_promo_456',
+          },
         ],
         isActive: true,
         createdAt: Date.now(),
@@ -157,6 +187,23 @@ describe('ProductPricingRulesResource', () => {
 
       expect(result.channelMappings).toHaveLength(2);
     });
+
+    it('should throw validation error when the condition has no product set', async () => {
+      const input: CreateProductPricingRule = {
+        name: 'Unscoped Rule',
+        discountId: 'discount_123',
+        condition: {
+          productSetId: '',
+          daysOfWeek: [],
+          channel: PricingChannel.ALL,
+        },
+        isActive: true,
+      };
+
+      await expect(
+        client.productPricingRules.create(input)
+      ).rejects.toThrow(WiilValidationError);
+    });
   });
 
   describe('get', () => {
@@ -167,7 +214,8 @@ describe('ProductPricingRulesResource', () => {
         discountId: 'discount_flash',
         condition: {
           productSetId: 'set_flash',
-          quantityMin: 2,
+          daysOfWeek: [],
+          channel: PricingChannel.ALL,
         },
         effectiveFrom: Date.now() - 1000,
         effectiveTo: Date.now() + 3600000,
@@ -213,7 +261,7 @@ describe('ProductPricingRulesResource', () => {
           id: 'rule_1',
           name: 'Set Discount 1',
           discountId: 'discount_1',
-          condition: { productSetId: 'set_123' },
+          condition: { productSetId: 'set_123', daysOfWeek: [], channel: PricingChannel.ALL },
           isActive: true,
           createdAt: Date.now(),
           updatedAt: Date.now(),
@@ -222,7 +270,7 @@ describe('ProductPricingRulesResource', () => {
           id: 'rule_2',
           name: 'Set Discount 2',
           discountId: 'discount_2',
-          condition: { productSetId: 'set_123' },
+          condition: { productSetId: 'set_123', daysOfWeek: [], channel: PricingChannel.ALL },
           isActive: false,
           createdAt: Date.now(),
           updatedAt: Date.now(),
@@ -289,88 +337,6 @@ describe('ProductPricingRulesResource', () => {
     });
   });
 
-  describe('getByDiscount', () => {
-    it('should retrieve pricing rules by discount ID', async () => {
-      const mockRules: ProductPricingRule[] = [
-        {
-          id: 'rule_1',
-          name: 'Discount Application 1',
-          discountId: 'discount_xyz',
-          condition: { productSetId: 'set_1' },
-          isActive: true,
-          createdAt: Date.now(),
-          updatedAt: Date.now(),
-        },
-        {
-          id: 'rule_2',
-          name: 'Discount Application 2',
-          discountId: 'discount_xyz',
-          condition: { productSetId: 'set_2' },
-          isActive: true,
-          createdAt: Date.now(),
-          updatedAt: Date.now(),
-        },
-      ];
-
-      const mockResponse: PaginatedResultType<ProductPricingRule> = {
-        data: mockRules,
-        meta: {
-          page: 1,
-          pageSize: 20,
-          totalCount: 2,
-          totalPages: 1,
-          hasNextPage: false,
-          hasPreviousPage: false,
-        },
-      };
-
-      nock(BASE_URL)
-        .get('/product-pricing-rules/by-discount/discount_xyz')
-        .matchHeader('X-Wiil-Api-Key', API_KEY)
-        .reply(200, {
-          success: true,
-          data: mockResponse,
-          metadata: { timestamp: Date.now(), version: 'v1' },
-        });
-
-      const result = await client.productPricingRules.getByDiscount('discount_xyz');
-
-      expect(result.data).toHaveLength(2);
-      expect(result.data.every(r => r.discountId === 'discount_xyz')).toBe(true);
-    });
-
-    it('should retrieve rules by discount with pagination', async () => {
-      const mockResponse: PaginatedResultType<ProductPricingRule> = {
-        data: [],
-        meta: {
-          page: 3,
-          pageSize: 10,
-          totalCount: 25,
-          totalPages: 3,
-          hasNextPage: false,
-          hasPreviousPage: true,
-        },
-      };
-
-      nock(BASE_URL)
-        .get('/product-pricing-rules/by-discount/discount_abc')
-        .query({ page: '3', pageSize: '10' })
-        .matchHeader('X-Wiil-Api-Key', API_KEY)
-        .reply(200, {
-          success: true,
-          data: mockResponse,
-          metadata: { timestamp: Date.now(), version: 'v1' },
-        });
-
-      const result = await client.productPricingRules.getByDiscount('discount_abc', {
-        page: 3,
-        pageSize: 10,
-      });
-
-      expect(result.meta.page).toBe(3);
-    });
-  });
-
   describe('getActive', () => {
     it('should retrieve active pricing rules', async () => {
       const mockRules: ProductPricingRule[] = [
@@ -378,7 +344,7 @@ describe('ProductPricingRulesResource', () => {
           id: 'rule_active_1',
           name: 'Active Promo 1',
           discountId: 'discount_1',
-          condition: { productSetId: 'set_1' },
+          condition: { productSetId: 'set_1', daysOfWeek: [], channel: PricingChannel.ALL },
           isActive: true,
           createdAt: Date.now(),
           updatedAt: Date.now(),
@@ -387,7 +353,7 @@ describe('ProductPricingRulesResource', () => {
           id: 'rule_active_2',
           name: 'Active Promo 2',
           discountId: 'discount_2',
-          condition: { productSetId: 'set_2' },
+          condition: { productSetId: 'set_2', daysOfWeek: [], channel: PricingChannel.ALL },
           isActive: true,
           createdAt: Date.now(),
           updatedAt: Date.now(),
@@ -498,7 +464,7 @@ describe('ProductPricingRulesResource', () => {
         id: 'rule_123',
         name: 'Updated Sale Name',
         discountId: 'discount_123',
-        condition: { productSetId: 'set_123' },
+        condition: { productSetId: 'set_123', daysOfWeek: [], channel: PricingChannel.ALL },
         isActive: false,
         createdAt: Date.now(),
         updatedAt: Date.now(),
@@ -533,7 +499,7 @@ describe('ProductPricingRulesResource', () => {
         id: 'rule_123',
         name: 'Time-Limited Sale',
         discountId: 'discount_123',
-        condition: { productSetId: 'set_123' },
+        condition: { productSetId: 'set_123', daysOfWeek: [], channel: PricingChannel.ALL },
         effectiveFrom: newEffectiveFrom,
         effectiveTo: newEffectiveTo,
         isActive: true,
@@ -594,7 +560,7 @@ describe('ProductPricingRulesResource', () => {
           id: 'rule_1',
           name: 'Rule A',
           discountId: 'discount_a',
-          condition: { productSetId: 'set_a' },
+          condition: { productSetId: 'set_a', daysOfWeek: [], channel: PricingChannel.ALL },
           isActive: true,
           createdAt: Date.now(),
           updatedAt: Date.now(),
@@ -603,7 +569,7 @@ describe('ProductPricingRulesResource', () => {
           id: 'rule_2',
           name: 'Rule B',
           discountId: 'discount_b',
-          condition: { productSetId: 'set_b' },
+          condition: { productSetId: 'set_b', daysOfWeek: [], channel: PricingChannel.ALL },
           isActive: false,
           createdAt: Date.now(),
           updatedAt: Date.now(),
@@ -670,98 +636,4 @@ describe('ProductPricingRulesResource', () => {
     });
   });
 
-  describe('createBatch', () => {
-    it('should create multiple pricing rules in batch', async () => {
-      const batchData = [
-        {
-          name: 'Batch Rule 1',
-          discountId: 'discount_1',
-          condition: { productSetId: 'set_1' },
-          isActive: true,
-        },
-        {
-          name: 'Batch Rule 2',
-          discountId: 'discount_2',
-          condition: { productSetId: 'set_2' },
-          isActive: true,
-        },
-        {
-          name: 'Batch Rule 3',
-          discountId: 'discount_3',
-          condition: { productSetId: 'set_3' },
-          isActive: false,
-        },
-      ];
-
-      const mockRules: ProductPricingRule[] = [
-        {
-          id: 'rule_batch_1',
-          name: 'Batch Rule 1',
-          discountId: 'discount_1',
-          condition: { productSetId: 'set_1' },
-          isActive: true,
-          createdAt: Date.now(),
-          updatedAt: Date.now(),
-        },
-        {
-          id: 'rule_batch_2',
-          name: 'Batch Rule 2',
-          discountId: 'discount_2',
-          condition: { productSetId: 'set_2' },
-          isActive: true,
-          createdAt: Date.now(),
-          updatedAt: Date.now(),
-        },
-        {
-          id: 'rule_batch_3',
-          name: 'Batch Rule 3',
-          discountId: 'discount_3',
-          condition: { productSetId: 'set_3' },
-          isActive: false,
-          createdAt: Date.now(),
-          updatedAt: Date.now(),
-        },
-      ];
-
-      const mockResponse: PaginatedResultType<ProductPricingRule> = {
-        data: mockRules,
-        meta: {
-          page: 1,
-          pageSize: 3,
-          totalCount: 3,
-          totalPages: 1,
-          hasNextPage: false,
-          hasPreviousPage: false,
-        },
-      };
-
-      nock(BASE_URL)
-        .post('/product-pricing-rules/batch', batchData)
-        .matchHeader('X-Wiil-Api-Key', API_KEY)
-        .reply(200, {
-          success: true,
-          data: mockResponse,
-          metadata: { timestamp: Date.now(), version: 'v1' },
-        });
-
-      const result = await client.productPricingRules.createBatch(batchData);
-
-      expect(result.data).toHaveLength(3);
-      expect(result.data[0].name).toBe('Batch Rule 1');
-      expect(result.data[2].isActive).toBe(false);
-    });
-
-    it('should throw validation error when batch size exceeds limit', async () => {
-      const oversizedBatch = Array.from({ length: 51 }, (_, i) => ({
-        name: `Rule ${i}`,
-        discountId: `discount_${i}`,
-        condition: { productSetId: `set_${i}` },
-        isActive: true,
-      }));
-
-      await expect(
-        client.productPricingRules.createBatch(oversizedBatch)
-      ).rejects.toThrow(WiilValidationError);
-    });
-  });
 });

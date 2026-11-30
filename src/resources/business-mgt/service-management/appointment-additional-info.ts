@@ -157,9 +157,10 @@ export class AppointmentAdditionalInfoResource {
   }
 
   /**
-   * Retrieves appointment additional info by business service.
+   * Retrieves a customer's appointment additional info for a business service.
    *
    * @param businessServiceId - Business service ID
+   * @param customerId - Customer ID (required by the API)
    * @param params - Optional pagination parameters
    * @returns Promise resolving to paginated list of appointment additional info
    *
@@ -168,20 +169,22 @@ export class AppointmentAdditionalInfoResource {
    *
    * @example
    * ```typescript
-   * const infos = await client.appointmentAdditionalInfo.getByBusinessService('svc_123');
-   * console.log(`Found ${infos.meta.totalCount} records for service`);
+   * const infos = await client.appointmentAdditionalInfo.getByBusinessService('svc_123', 'cust_456');
+   * console.log(`Found ${infos.meta.totalCount} records for this customer and service`);
    * ```
    */
   public async getByBusinessService(
     businessServiceId: string,
+    customerId: string,
     params?: Partial<PaginationRequest>
   ): Promise<PaginatedResultType<AppointmentAdditionalInfo>> {
     const queryParams = new URLSearchParams();
+    queryParams.append('customerId', customerId);
 
     if (params?.page) queryParams.append('page', params.page.toString());
     if (params?.pageSize) queryParams.append('pageSize', params.pageSize.toString());
 
-    const path = `${this.resource_path}/by-business-service/${businessServiceId}${queryParams.toString() ? `?${queryParams.toString()}` : ''}`;
+    const path = `${this.resource_path}/by-business-service/${businessServiceId}?${queryParams.toString()}`;
 
     return this.http.get<PaginatedResultType<AppointmentAdditionalInfo>>(path);
   }

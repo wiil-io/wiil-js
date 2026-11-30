@@ -28,9 +28,9 @@ const ITEM_BATCH_LIMIT = 100;
  * Resource class for managing menus in the WIIL Platform.
  *
  * @remarks
- * Provides comprehensive methods for managing menu categories, menu items,
- * and menu QR codes. Supports batch operations and filtering. All methods
- * require proper authentication via API key.
+ * Provides comprehensive methods for managing menu categories and menu items.
+ * Supports batch operations and filtering. All methods require proper
+ * authentication via API key.
  */
 export class MenusResource {
   private readonly http: HttpClient;
@@ -112,12 +112,18 @@ export class MenusResource {
   }
 
   /**
-   * Reorders menu items within a category.
+   * Sets the display order of menu items within a category.
+   *
+   * @param categoryId - Category ID
+   * @param itemOrders - Each menu item ID with its new display order
    */
-  public async reorderItems(categoryId: string, itemIds: string[]): Promise<boolean> {
-    return this.http.post<{ itemIds: string[] }, boolean>(
+  public async reorderItems(
+    categoryId: string,
+    itemOrders: Array<{ itemId: string; displayOrder: number }>
+  ): Promise<boolean> {
+    return this.http.post<{ itemOrders: Array<{ itemId: string; displayOrder: number }> }, boolean>(
       `${this.resource_path}/categories/${categoryId}/reorder-items`,
-      { itemIds }
+      { itemOrders }
     );
   }
 
@@ -211,22 +217,22 @@ export class MenusResource {
   }
 
   /**
-   * Toggles the active status of a menu item.
+   * Sets the active status of a menu item.
    */
-  public async toggleItemActive(id: string): Promise<MenuItemCatalog> {
-    return this.http.patch<Record<string, never>, MenuItemCatalog>(
+  public async toggleItemActive(id: string, isActive: boolean): Promise<MenuItemCatalog> {
+    return this.http.patch<{ isActive: boolean }, MenuItemCatalog>(
       `${this.resource_path}/items/${id}/toggle-active`,
-      {}
+      { isActive }
     );
   }
 
   /**
-   * Toggles the availability status of a menu item.
+   * Sets the availability status of a menu item.
    */
-  public async toggleItemAvailability(id: string): Promise<MenuItemCatalog> {
-    return this.http.patch<Record<string, never>, MenuItemCatalog>(
+  public async toggleItemAvailability(id: string, isAvailable: boolean): Promise<MenuItemCatalog> {
+    return this.http.patch<{ isAvailable: boolean }, MenuItemCatalog>(
       `${this.resource_path}/items/${id}/toggle-availability`,
-      {}
+      { isAvailable }
     );
   }
 
@@ -242,11 +248,13 @@ export class MenusResource {
 
   /**
    * Updates availability for multiple menu items in bulk.
+   *
+   * @returns Promise resolving to the updated menu items
    */
   public async updateItemsAvailabilityBulk(
     data: { itemIds: string[]; isAvailable: boolean }
-  ): Promise<{ updated: number }> {
-    return this.http.patch<{ itemIds: string[]; isAvailable: boolean }, { updated: number }>(
+  ): Promise<PaginatedResultType<BusinessMenuItem>> {
+    return this.http.patch<{ itemIds: string[]; isAvailable: boolean }, PaginatedResultType<BusinessMenuItem>>(
       `${this.resource_path}/items/availability/bulk`,
       data
     );

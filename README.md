@@ -98,14 +98,14 @@ await client.outboundCalls.create({
 
 ```typescript
 // Services
-const service = await client.services.create({
+const service = await client.businessServices.create({
   name: 'Hair Styling',
   duration: 60,
   basePrice: 75.00,
 });
 
 // Menu items (with variants)
-const menuItem = await client.menuItems.create({
+const menuItem = await client.menus.createItem({
   name: 'Cheeseburger',
   categoryId: 'cat_main',
   variants: [{ name: 'Regular', price: 12.99, isDefault: true, isActive: true, isAvailable: true }],
@@ -123,19 +123,23 @@ const product = await client.products.create({
 ### Book Transactions Through AI
 
 ```typescript
+// Timestamps are Unix seconds
+const nowSec = Math.floor(Date.now() / 1000);
+
 // Appointment
 const appointment = await client.serviceAppointments.create({
   businessServiceId: service.id,
   customerId: 'cust_123',
-  startsAt: Date.now() + (24 * 60 * 60 * 1000),
+  startTime: nowSec + 24 * 60 * 60,
   duration: 60,
 });
 
 // Table reservation
 const reservation = await client.tableReservations.create({
+  resourceId: 'table_type_standard',
   floorPlanId: 'floor_main',
   customerId: 'cust_123',
-  time: Date.now() + (2 * 60 * 60 * 1000),
+  time: nowSec + 2 * 60 * 60,
   duration: 90,
   personsNumber: 4,
 });
@@ -168,7 +172,7 @@ Comprehensive guides are in the [`examples/`](./examples/) directory:
 | [Services & Appointments](./examples/business-services/services-and-appointments-guide.md) | Bookable services, appointment scheduling |
 | [Menus & Orders](./examples/business-services/menus-and-orders-guide.md) | Restaurant menus, food ordering |
 | [Products & Orders](./examples/business-services/products-and-orders-guide.md) | Product catalogs, retail orders |
-| [Reservations](./examples/business-services/reservations-guide.md) | Tables, rooms, rentals |
+| [Reservations](./examples/business-services/reservations-guide.md) | Tables, rooms, rentals, rate plans, groups, occupants, catalog bootstrap, and host-stand seating |
 | [Property Management](./examples/business-services/property-management-guide.md) | Listings, inquiries, lead tracking |
 
 ### Channels
@@ -217,7 +221,7 @@ client.agentConfigs         // Agent configurations
 client.instructionConfigs   // Agent behavior/prompts
 client.deploymentConfigs    // Deployment configurations
 client.deploymentChannels   // Communication channels
-client.provisioningConfigs  // STT/TTS chain configs
+client.provisioningConfigs  // STT/TTS chain configs (read-only)
 client.supportModels        // AI model registry
 client.telephonyProvider    // Phone number provisioning
 ```
@@ -225,14 +229,17 @@ client.telephonyProvider    // Phone number provisioning
 ### Business Management
 
 ```typescript
-client.services             // Business services
+client.businessServices     // Business services
 client.customers            // Customer management
-client.menuCategories       // Menu categories
-client.menuItems            // Menu items with variants
+client.menus                // Menu categories and items
+client.menuItemVariants     // Menu item variants
 client.products             // Products with variants
 client.serviceAppointments  // Appointment bookings
 client.tableReservations    // Table reservations
 client.roomReservations     // Room reservations
+client.roomRatePlans        // Room rate plans, bindings, and nightly rate calendars
+client.roomReservationGroups // Group related room reservations
+client.roomReservationOccupants // Customer room-occupancy history
 client.rentalReservations   // Rental reservations
 client.menuOrders           // Menu orders
 client.productOrders        // Product orders
@@ -253,7 +260,7 @@ import {
 } from 'wiil-js';
 
 try {
-  const result = await client.services.create({ ... });
+  const result = await client.businessServices.create({ ... });
 } catch (error) {
   if (error instanceof WiilValidationError) {
     console.error('Invalid input:', error.details);

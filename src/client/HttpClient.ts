@@ -93,6 +93,30 @@ export class HttpClient {
   }
 
   /**
+   * Validates a request payload and returns the body to send.
+   *
+   * With a schema, the parsed payload is sent: fields the schema does not define are dropped,
+   * defaults and normalization (such as phone formatting) are applied, so the API receives what
+   * was validated rather than the caller's raw object.
+   *
+   * @param data - Request payload
+   * @param schema - Zod schema for validating the request payload
+   * @returns The parsed payload, or the payload unchanged when no schema is given
+   *
+   * @throws {@link WiilValidationError} - When request validation fails
+   *
+   * @private
+   */
+  private validatedBody<TRequest>(data: TRequest, schema?: ZodType<TRequest>): TRequest {
+    if (!schema) return data;
+    const validation = schema.safeParse(data);
+    if (!validation.success) {
+      throw new WiilValidationError('Request validation failed', validation.error.issues);
+    }
+    return validation.data;
+  }
+
+  /**
    * Handles errors from axios requests.
    *
    * @param error - Error from axios
@@ -206,20 +230,11 @@ export class HttpClient {
     schema?: ZodType<TRequest>,
     config?: AxiosRequestConfig
   ): Promise<TResponse> {
-    // Validate request if schema provided
-    if (schema) {
-      const validation = schema.safeParse(data);
-      if (!validation.success) {
-        throw new WiilValidationError(
-          'Request validation failed',
-          validation.error.issues
-        );
-      }
-    }
+    const body = this.validatedBody(data, schema);
 
     const response = await this.client.post<APIResponse<TResponse>>(
       path,
-      data,
+      body,
       {
         ...config,
         headers: {
@@ -266,20 +281,11 @@ export class HttpClient {
     schema?: ZodType<TRequest>,
     config?: AxiosRequestConfig
   ): Promise<TResponse> {
-    // Validate request if schema provided
-    if (schema) {
-      const validation = schema.safeParse(data);
-      if (!validation.success) {
-        throw new WiilValidationError(
-          'Request validation failed',
-          validation.error.issues
-        );
-      }
-    }
+    const body = this.validatedBody(data, schema);
 
     const response = await this.client.put<APIResponse<TResponse>>(
       path,
-      data,
+      body,
       {
         ...config,
         headers: {
@@ -324,20 +330,11 @@ export class HttpClient {
     schema?: ZodType<TRequest>,
     config?: AxiosRequestConfig
   ): Promise<TResponse> {
-    // Validate request if schema provided
-    if (schema) {
-      const validation = schema.safeParse(data);
-      if (!validation.success) {
-        throw new WiilValidationError(
-          'Request validation failed',
-          validation.error.issues
-        );
-      }
-    }
+    const body = this.validatedBody(data, schema);
 
     const response = await this.client.patch<APIResponse<TResponse>>(
       path,
-      data,
+      body,
       {
         ...config,
         headers: {

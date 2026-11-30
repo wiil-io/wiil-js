@@ -21,29 +21,36 @@ const BATCH_LIMIT = 50;
  * Resource class for managing service provider time off in the WIIL Platform.
  *
  * @remarks
- * Provides methods for creating, retrieving, updating, deleting, and listing
- * time off records. Time off records represent periods when providers are
- * unavailable for appointments (vacation, sick leave, recurring breaks, etc.).
+ * Provides methods for creating, retrieving, updating, and deleting time off
+ * records. Time off records represent periods when providers are unavailable
+ * for appointments (vacation, sick leave, recurring breaks, etc.).
+ * Approval is driven through {@link ServiceTimeOffsResource.update} by setting
+ * `status` to `approved` or `rejected`.
  * All methods require proper authentication via API key.
  *
  * @example
  * ```typescript
  * const client = new WiilClient({ apiKey: 'your-api-key' });
  *
- * // Create a vacation time off
+ * // Create a vacation time off (Unix timestamps in seconds)
+ * const now = Math.floor(Date.now() / 1000);
  * const timeOff = await client.serviceTimeOffs.create({
  *   providerId: 'person_123',
- *   type: 'SPECIFIC',
- *   startDate: Date.now(),
- *   endDate: Date.now() + 7 * 24 * 60 * 60 * 1000, // 7 days
- *   reason: 'Annual vacation'
+ *   type: ServiceProviderTimeOffType.SPECIFIC,
+ *   startDate: now,
+ *   endDate: now + 7 * 24 * 60 * 60, // 7 days
+ *   reason: 'Annual vacation',
+ *   status: ServiceProviderTimeOffStatus.PENDING
  * });
  *
  * // Get time offs for a provider
  * const timeOffs = await client.serviceTimeOffs.getByProvider('person_123');
  *
- * // List all time offs
- * const allTimeOffs = await client.serviceTimeOffs.list({ page: 1, pageSize: 20 });
+ * // Approve the time off
+ * const approved = await client.serviceTimeOffs.update({
+ *   id: timeOff.id,
+ *   status: ServiceProviderTimeOffStatus.APPROVED
+ * });
  * ```
  */
 export class ServiceTimeOffsResource {
@@ -71,25 +78,31 @@ export class ServiceTimeOffsResource {
    * @throws {@link WiilAPIError} - When the API returns an error
    * @throws {@link WiilNetworkError} - When network communication fails
    *
+   * @remarks
+   * `recurrence` is required when `type` is `recurring` and must be omitted
+   * when `type` is `specific`. `endDate` must not be before `startDate`.
+   *
    * @example
    * ```typescript
    * // Create a specific (one-time) time off
    * const vacation = await client.serviceTimeOffs.create({
    *   providerId: 'person_123',
-   *   type: 'SPECIFIC',
-   *   startDate: 1700000000000,
-   *   endDate: 1700604800000,
-   *   reason: 'Family vacation'
+   *   type: ServiceProviderTimeOffType.SPECIFIC,
+   *   startDate: 1735689600,
+   *   endDate: 1736294400,
+   *   reason: 'Family vacation',
+   *   status: ServiceProviderTimeOffStatus.PENDING
    * });
    *
-   * // Create a recurring time off (weekly lunch break)
+   * // Create a recurring time off (weekday lunch break)
    * const lunchBreak = await client.serviceTimeOffs.create({
    *   providerId: 'person_123',
-   *   type: 'RECURRING',
-   *   startDate: 1700000000000,
-   *   endDate: 1700003600000,
+   *   type: ServiceProviderTimeOffType.RECURRING,
+   *   startDate: 1735732800,
+   *   endDate: 1735736400,
    *   recurrence: { dayOfWeek: ['1', '2', '3', '4', '5'] },
-   *   reason: 'Daily lunch break'
+   *   reason: 'Daily lunch break',
+   *   status: ServiceProviderTimeOffStatus.APPROVED
    * });
    * ```
    */
@@ -137,7 +150,7 @@ export class ServiceTimeOffsResource {
    * const timeOffs = await client.serviceTimeOffs.getByProvider('person_123');
    * console.log(`Found ${timeOffs.meta.totalCount} time off records`);
    * timeOffs.data.forEach(to => {
-   *   console.log(`- ${to.reason}: ${new Date(to.startDate)} to ${new Date(to.endDate)}`);
+   *   console.log(`- ${to.reason}: ${new Date(to.startDate * 1000)} to ${new Date(to.endDate * 1000)}`);
    * });
    * ```
    */
@@ -159,8 +172,8 @@ export class ServiceTimeOffsResource {
    * Retrieves time off records within a date range for a specific provider.
    *
    * @param providerId - Provider ID (ServicePerson ID)
-   * @param startDate - Range start timestamp
-   * @param endDate - Range end timestamp
+   * @param startDate - Range start Unix timestamp
+   * @param endDate - Range end Unix timestamp
    * @param params - Optional pagination parameters
    * @returns Promise resolving to paginated list of time off records
    *
@@ -169,8 +182,9 @@ export class ServiceTimeOffsResource {
    *
    * @example
    * ```typescript
-   * const nextWeek = Date.now() + 7 * 24 * 60 * 60 * 1000;
-   * const timeOffs = await client.serviceTimeOffs.getByDateRange('person_123', Date.now(), nextWeek);
+   * const now = Math.floor(Date.now() / 1000);
+   * const nextWeek = now + 7 * 24 * 60 * 60;
+   * const timeOffs = await client.serviceTimeOffs.getByDateRange('person_123', now, nextWeek);
    * console.log(`Found ${timeOffs.meta.totalCount} upcoming time off records`);
    * ```
    */
@@ -202,14 +216,23 @@ export class ServiceTimeOffsResource {
    * @throws {@link WiilAPIError} - When the record is not found or API returns an error
    * @throws {@link WiilNetworkError} - When network communication fails
    *
+   * @remarks
+   * Approve or reject a pending request by setting `status`.
+   *
    * @example
    * ```typescript
+   * // Extend a vacation
    * const updated = await client.serviceTimeOffs.update({
    *   id: 'to_123',
-   *   endDate: Date.now() + 14 * 24 * 60 * 60 * 1000, // Extend to 2 weeks
+   *   endDate: 1736899200,
    *   reason: 'Extended vacation'
    * });
-   * console.log('Updated time off:', updated.id);
+   *
+   * // Approve a pending request
+   * const approved = await client.serviceTimeOffs.update({
+   *   id: 'to_123',
+   *   status: ServiceProviderTimeOffStatus.APPROVED
+   * });
    * ```
    */
   public async update(data: UpdateServiceProviderTimeOff): Promise<ServiceProviderTimeOff> {
@@ -217,51 +240,6 @@ export class ServiceTimeOffsResource {
       `${this.resource_path}/${data.id}`,
       data,
       UpdateServiceProviderTimeOffSchema
-    );
-  }
-
-  /**
-   * Approves a pending time off request.
-   *
-   * @param id - Time off record ID
-   * @returns Promise resolving to the approved time off record
-   *
-   * @throws {@link WiilAPIError} - When the record is not found or API returns an error
-   * @throws {@link WiilNetworkError} - When network communication fails
-   *
-   * @example
-   * ```typescript
-   * const approved = await client.serviceTimeOffs.approve('to_123');
-   * console.log('Approved time off for:', approved.providerId);
-   * ```
-   */
-  public async approve(id: string): Promise<ServiceProviderTimeOff> {
-    return this.http.post<Record<string, never>, ServiceProviderTimeOff>(
-      `${this.resource_path}/${id}/approve`,
-      {}
-    );
-  }
-
-  /**
-   * Rejects a pending time off request.
-   *
-   * @param id - Time off record ID
-   * @param reason - Optional rejection reason
-   * @returns Promise resolving to the rejected time off record
-   *
-   * @throws {@link WiilAPIError} - When the record is not found or API returns an error
-   * @throws {@link WiilNetworkError} - When network communication fails
-   *
-   * @example
-   * ```typescript
-   * const rejected = await client.serviceTimeOffs.reject('to_123', 'Schedule conflict');
-   * console.log('Rejected time off:', rejected.id);
-   * ```
-   */
-  public async reject(id: string, reason?: string): Promise<ServiceProviderTimeOff> {
-    return this.http.post<{ reason?: string }, ServiceProviderTimeOff>(
-      `${this.resource_path}/${id}/reject`,
-      { reason }
     );
   }
 
@@ -291,37 +269,6 @@ export class ServiceTimeOffsResource {
   }
 
   /**
-   * Lists service provider time off records with optional pagination.
-   *
-   * @param params - Pagination parameters
-   * @returns Promise resolving to paginated list of time off records
-   *
-   * @throws {@link WiilAPIError} - When the API returns an error
-   * @throws {@link WiilNetworkError} - When network communication fails
-   *
-   * @example
-   * ```typescript
-   * const result = await client.serviceTimeOffs.list({ page: 1, pageSize: 20 });
-   * console.log(`Found ${result.meta.totalCount} time off records`);
-   * result.data.forEach(timeOff => {
-   *   console.log(`- ${timeOff.providerId}: ${timeOff.reason}`);
-   * });
-   * ```
-   */
-  public async list(
-    params?: Partial<PaginationRequest>
-  ): Promise<PaginatedResultType<ServiceProviderTimeOff>> {
-    const queryParams = new URLSearchParams();
-
-    if (params?.page) queryParams.append('page', params.page.toString());
-    if (params?.pageSize) queryParams.append('pageSize', params.pageSize.toString());
-
-    const path = `${this.resource_path}${queryParams.toString() ? `?${queryParams.toString()}` : ''}`;
-
-    return this.http.get<PaginatedResultType<ServiceProviderTimeOff>>(path);
-  }
-
-  /**
    * Creates multiple time off records in a single batch request.
    *
    * @param data - Array of time off data (maximum 50 items)
@@ -334,8 +281,8 @@ export class ServiceTimeOffsResource {
    * @example
    * ```typescript
    * const timeOffs = await client.serviceTimeOffs.createBatch([
-   *   { providerId: 'person_1', type: 'SPECIFIC', startDate: now, endDate: nextWeek },
-   *   { providerId: 'person_2', type: 'SPECIFIC', startDate: now, endDate: nextWeek }
+   *   { providerId: 'person_1', type: ServiceProviderTimeOffType.SPECIFIC, startDate: now, endDate: nextWeek, status: ServiceProviderTimeOffStatus.PENDING },
+   *   { providerId: 'person_2', type: ServiceProviderTimeOffType.SPECIFIC, startDate: now, endDate: nextWeek, status: ServiceProviderTimeOffStatus.PENDING }
    * ]);
    * console.log(`Created ${timeOffs.data.length} time off records`);
    * ```

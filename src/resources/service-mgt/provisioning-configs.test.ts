@@ -1,15 +1,36 @@
 /**
- * @fileoverview Tests for Provisioning Configurations resource.
+ * @fileoverview Tests for Provisioning Configurations resource (read-only provisioning chains).
  */
 
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import nock from 'nock';
 import { WiilClient } from '../../client/WiilClient';
-import { TranslationChainConfig, PaginatedResultType, SupportedProprietor } from 'wiil-core-js';
+import { ProvisioningConfigChain, PaginatedResultType } from 'wiil-core-js';
 import { WiilAPIError } from '../../errors/WiilError';
 
 const BASE_URL = 'https://api.wiil.io/v1';
 const API_KEY = 'test-api-key';
+
+const createChain = (overrides: Partial<ProvisioningConfigChain> = {}): ProvisioningConfigChain => ({
+  id: 'chain_123',
+  chainName: 'support-voice-chain',
+  description: 'Deepgram STT, support agent, ElevenLabs TTS',
+  sttConfig: {
+    modelId: 'model_stt_1',
+    defaultLanguage: 'en-US',
+  },
+  agentConfigurationId: 'agent_123',
+  ttsConfig: {
+    modelId: 'model_tts_1',
+    voiceId: 'adam',
+    isCustomVoice: false,
+    defaultLanguage: 'en-US',
+    voiceSettings: { stability: 0.75 },
+  },
+  createdAt: Date.now(),
+  updatedAt: Date.now(),
+  ...overrides,
+});
 
 describe('ProvisioningConfigurationsResource', () => {
   let client: WiilClient;
@@ -25,100 +46,18 @@ describe('ProvisioningConfigurationsResource', () => {
     nock.cleanAll();
   });
 
-  describe('create', () => {
-    it('should create a new translation chain configuration', async () => {
-      const input = {
-        chainName: 'translation-chain-en-es',
-        description: 'English to Spanish translation chain',
-        sttConfig: {
-          providerType: SupportedProprietor.DEEPGRAM,
-          providerModelId: 'nova-2',
-          languageId: 'en-US',
-        },
-        processingConfig: {
-          providerType: SupportedProprietor.OPENAI,
-          providerModelId: 'gpt-4o-mini',
-        },
-        ttsConfig: {
-          providerType: SupportedProprietor.ELEVENLABS,
-          providerModelId: 'eleven_multilingual_v2',
-          voiceId: 'spanish-voice',
-          languageId: 'es-ES',
-        },
-        isTranslation: true,
-      };
-
-      const mockResponse: TranslationChainConfig = {
-        id: 'trans_123',
-        chainName: 'translation-chain-en-es',
-        description: 'English to Spanish translation chain',
-        sttConfig: {
-          modelId: 'whisper-v3',
-          defaultLanguage: 'en-US',
-        },
-        processingModelId: 'gpt-4-translator',
-        ttsConfig: {
-          modelId: 'eleven-labs-v2',
-          voiceId: 'spanish-voice',
-          defaultLanguage: 'es-ES',
-        },
-        isTranslation: true,
-        createdAt: Date.now(),
-        updatedAt: Date.now(),
-      };
-
-      // Mock model validation calls
-      nock(BASE_URL)
-        .get('/support-models/supports/Deepgram/nova-2')
-        .reply(200, { success: true, data: true, metadata: { timestamp: Date.now(), version: 'v1' } });
-      nock(BASE_URL)
-        .get('/support-models/supports/OpenAI/gpt-4o-mini')
-        .reply(200, { success: true, data: true, metadata: { timestamp: Date.now(), version: 'v1' } });
-      nock(BASE_URL)
-        .get('/support-models/supports/ElevenLabs/eleven_multilingual_v2')
-        .reply(200, { success: true, data: true, metadata: { timestamp: Date.now(), version: 'v1' } });
-
-      nock(BASE_URL)
-        .post('/provisioning-configurations', input)
-        .matchHeader('X-Wiil-Api-Key', API_KEY)
-        .reply(200, {
-          success: true,
-          data: mockResponse,
-          metadata: { timestamp: Date.now(), version: 'v1' },
-        });
-
-      const result = await client.provisioningConfigs.create(input);
-
-      expect(result.id).toBe('trans_123');
-      expect(result.chainName).toBe('translation-chain-en-es');
-      expect(result.processingModelId).toBe('gpt-4-translator');
-      expect(result.isTranslation).toBe(true);
-    });
+  it('should be read-only', () => {
+    for (const method of ['create', 'update', 'delete']) {
+      expect(method in client.provisioningConfigs).toBe(false);
+    }
   });
 
   describe('get', () => {
-    it('should retrieve a translation chain configuration by ID', async () => {
-      const mockResponse: TranslationChainConfig = {
-        id: 'trans_123',
-        chainName: 'translation-chain-en-es',
-        description: 'English to Spanish translation chain',
-        sttConfig: {
-          modelId: 'whisper-v3',
-          defaultLanguage: 'en-US',
-        },
-        processingModelId: 'gpt-4-translator',
-        ttsConfig: {
-          modelId: 'eleven-labs-v2',
-          voiceId: 'spanish-voice',
-          defaultLanguage: 'es-ES',
-        },
-        isTranslation: true,
-        createdAt: Date.now(),
-        updatedAt: Date.now(),
-      };
+    it('should retrieve a provisioning chain by ID', async () => {
+      const mockResponse = createChain();
 
       nock(BASE_URL)
-        .get('/provisioning-configurations/trans_123')
+        .get('/provisioning-configurations/chain_123')
         .matchHeader('X-Wiil-Api-Key', API_KEY)
         .reply(200, {
           success: true,
@@ -126,11 +65,13 @@ describe('ProvisioningConfigurationsResource', () => {
           metadata: { timestamp: Date.now(), version: 'v1' },
         });
 
-      const result = await client.provisioningConfigs.get('trans_123');
+      const result = await client.provisioningConfigs.get('chain_123');
 
-      expect(result.id).toBe('trans_123');
-      expect(result.chainName).toBe('translation-chain-en-es');
-      expect(result.isTranslation).toBe(true);
+      expect(result.id).toBe('chain_123');
+      expect(result.chainName).toBe('support-voice-chain');
+      expect(result.agentConfigurationId).toBe('agent_123');
+      expect(result.sttConfig.modelId).toBe('model_stt_1');
+      expect(result.ttsConfig.voiceId).toBe('adam');
     });
 
     it('should throw API error when configuration not found', async () => {
@@ -138,7 +79,7 @@ describe('ProvisioningConfigurationsResource', () => {
         .get('/provisioning-configurations/invalid_id')
         .reply(404, {
           success: false,
-          error: { code: 'NOT_FOUND', message: 'Translation chain configuration not found' },
+          error: { code: 'NOT_FOUND', message: 'Provisioning configuration not found' },
           metadata: { timestamp: Date.now(), version: 'v1' },
         });
 
@@ -149,28 +90,11 @@ describe('ProvisioningConfigurationsResource', () => {
   });
 
   describe('getByChainName', () => {
-    it('should retrieve a translation chain configuration by chain name', async () => {
-      const mockResponse: TranslationChainConfig = {
-        id: 'trans_123',
-        chainName: 'translation-chain-en-es',
-        description: 'English to Spanish translation chain',
-        sttConfig: {
-          modelId: 'whisper-v3',
-          defaultLanguage: 'en-US',
-        },
-        processingModelId: 'gpt-4-translator',
-        ttsConfig: {
-          modelId: 'eleven-labs-v2',
-          voiceId: 'spanish-voice',
-          defaultLanguage: 'es-ES',
-        },
-        isTranslation: true,
-        createdAt: Date.now(),
-        updatedAt: Date.now(),
-      };
+    it('should retrieve a provisioning chain by chain name', async () => {
+      const mockResponse = createChain();
 
       nock(BASE_URL)
-        .get('/provisioning-configurations/by-chain-name/translation-chain-en-es')
+        .get('/provisioning-configurations/by-chain-name/support-voice-chain')
         .matchHeader('X-Wiil-Api-Key', API_KEY)
         .reply(200, {
           success: true,
@@ -178,57 +102,17 @@ describe('ProvisioningConfigurationsResource', () => {
           metadata: { timestamp: Date.now(), version: 'v1' },
         });
 
-      const result = await client.provisioningConfigs.getByChainName('translation-chain-en-es');
+      const result = await client.provisioningConfigs.getByChainName('support-voice-chain');
 
-      expect(result.id).toBe('trans_123');
-      expect(result.chainName).toBe('translation-chain-en-es');
+      expect(result.id).toBe('chain_123');
+      expect(result.chainName).toBe('support-voice-chain');
     });
-  });
 
-  describe('update', () => {
-    it('should update a translation chain configuration', async () => {
-      const updateData = {
-        id: 'trans_123',
-        description: 'Updated translation chain',
-        processingConfig: {
-          providerType: SupportedProprietor.OPENAI,
-          providerModelId: 'gpt-4.1-mini',
-        },
-      };
-
-      const mockResponse: TranslationChainConfig = {
-        id: 'trans_123',
-        chainName: 'translation-chain-en-es',
-        description: 'Updated translation chain',
-        sttConfig: {
-          modelId: 'whisper-v3',
-          defaultLanguage: 'en-US',
-        },
-        processingModelId: 'gpt-4.1-mini',
-        ttsConfig: {
-          modelId: 'eleven-labs-v2',
-          voiceId: 'spanish-voice',
-          defaultLanguage: 'es-ES',
-        },
-        isTranslation: true,
-        createdAt: Date.now(),
-        updatedAt: Date.now(),
-      };
-
-      // Mock model validation call for processing config
-      nock(BASE_URL)
-        .get('/support-models/supports/OpenAI/gpt-4.1-mini')
-        .reply(200, { success: true, data: true, metadata: { timestamp: Date.now(), version: 'v1' } });
+    it('should URL-encode the chain name', async () => {
+      const mockResponse = createChain({ chainName: 'Support Voice/Chain' });
 
       nock(BASE_URL)
-        .patch('/provisioning-configurations/trans_123', {
-          id: 'trans_123',
-          description: 'Updated translation chain',
-          processingConfig: {
-            providerType: 'OpenAI',
-            providerModelId: 'gpt-4.1-mini',
-          },
-        })
+        .get('/provisioning-configurations/by-chain-name/Support%20Voice%2FChain')
         .matchHeader('X-Wiil-Api-Key', API_KEY)
         .reply(200, {
           success: true,
@@ -236,72 +120,20 @@ describe('ProvisioningConfigurationsResource', () => {
           metadata: { timestamp: Date.now(), version: 'v1' },
         });
 
-      const result = await client.provisioningConfigs.update(updateData);
+      const result = await client.provisioningConfigs.getByChainName('Support Voice/Chain');
 
-      expect(result.description).toBe('Updated translation chain');
-      expect(result.processingModelId).toBe('gpt-4.1-mini');
-    });
-  });
-
-  describe('delete', () => {
-    it('should delete a translation chain configuration', async () => {
-      nock(BASE_URL)
-        .delete('/provisioning-configurations/trans_123')
-        .matchHeader('X-Wiil-Api-Key', API_KEY)
-        .reply(200, {
-          success: true,
-          data: true,
-          metadata: { timestamp: Date.now(), version: 'v1' },
-        });
-
-      const result = await client.provisioningConfigs.delete('trans_123');
-      expect(result).toBe(true);
-    });
-
-    it('should throw API error when configuration not found', async () => {
-      nock(BASE_URL)
-        .delete('/provisioning-configurations/invalid_id')
-        .reply(404, {
-          success: false,
-          error: { code: 'NOT_FOUND', message: 'Translation chain configuration not found' },
-          metadata: { timestamp: Date.now(), version: 'v1' },
-        });
-
-      await expect(
-        client.provisioningConfigs.delete('invalid_id')
-      ).rejects.toThrow(WiilAPIError);
+      expect(result.chainName).toBe('Support Voice/Chain');
     });
   });
 
   describe('list', () => {
-    it('should list translation chain configurations with pagination', async () => {
-      const mockChains: TranslationChainConfig[] = [
-        {
-          id: 'trans_1',
-          chainName: 'translation-chain-en-es',
-          description: 'English to Spanish translation',
-          sttConfig: {
-            modelId: 'whisper-v3',
-            defaultLanguage: 'en-US',
-          },
-          processingModelId: 'gpt-4-translator',
-          ttsConfig: {
-            modelId: 'eleven-labs-v2',
-            voiceId: 'spanish-voice',
-            defaultLanguage: 'es-ES',
-          },
-          isTranslation: true,
-          createdAt: Date.now(),
-          updatedAt: Date.now(),
-        },
-      ];
-
-      const mockResponse: PaginatedResultType<TranslationChainConfig> = {
-        data: mockChains,
+    it('should list provisioning chains with pagination', async () => {
+      const mockResponse: PaginatedResultType<ProvisioningConfigChain> = {
+        data: [createChain({ id: 'chain_1' }), createChain({ id: 'chain_2', chainName: 'sales-voice-chain' })],
         meta: {
           page: 1,
           pageSize: 20,
-          totalCount: 1,
+          totalCount: 2,
           totalPages: 1,
           hasNextPage: false,
           hasPreviousPage: false,
@@ -309,7 +141,7 @@ describe('ProvisioningConfigurationsResource', () => {
       };
 
       nock(BASE_URL)
-        .get('/provisioning-configurations/translations')
+        .get('/provisioning-configurations/provisioning')
         .matchHeader('X-Wiil-Api-Key', API_KEY)
         .reply(200, {
           success: true,
@@ -319,9 +151,38 @@ describe('ProvisioningConfigurationsResource', () => {
 
       const result = await client.provisioningConfigs.list();
 
-      expect(result.data).toHaveLength(1);
-      expect(result.data[0].processingModelId).toBe('gpt-4-translator');
-      expect(result.data[0].isTranslation).toBe(true);
+      expect(result.data).toHaveLength(2);
+      expect(result.meta.totalCount).toBe(2);
+      expect(result.data[1].chainName).toBe('sales-voice-chain');
+    });
+
+    it('should pass custom pagination parameters', async () => {
+      const mockResponse: PaginatedResultType<ProvisioningConfigChain> = {
+        data: [],
+        meta: {
+          page: 2,
+          pageSize: 10,
+          totalCount: 12,
+          totalPages: 2,
+          hasNextPage: false,
+          hasPreviousPage: true,
+        },
+      };
+
+      nock(BASE_URL)
+        .get('/provisioning-configurations/provisioning')
+        .query({ page: '2', pageSize: '10' })
+        .matchHeader('X-Wiil-Api-Key', API_KEY)
+        .reply(200, {
+          success: true,
+          data: mockResponse,
+          metadata: { timestamp: Date.now(), version: 'v1' },
+        });
+
+      const result = await client.provisioningConfigs.list({ page: 2, pageSize: 10 });
+
+      expect(result.meta.page).toBe(2);
+      expect(result.meta.hasPreviousPage).toBe(true);
     });
   });
 });

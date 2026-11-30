@@ -41,12 +41,11 @@ const category = await client.menus.createCategory({
   displayOrder: 1,
 });
 
-// 2. Create a menu item with required variants
+// 2. Create a menu item with required variants (prices live on the variants)
 const menuItem = await client.menus.createItem({
   categoryId: category.id,
   name: 'Cheeseburger',
   description: 'Angus beef with aged cheddar',
-  price: 12.99,
   isAvailable: true,
   isActive: true,
   preparationTime: 15,
@@ -63,6 +62,7 @@ const menuItem = await client.menus.createItem({
 });
 
 // 3. Create an order (requires variantId)
+const variant = menuItem.variants[0];
 const order = await client.menuOrders.create({
   customerId: 'cust_123',
   type: MenuOrderType.TAKEOUT,
@@ -70,16 +70,16 @@ const order = await client.menuOrders.create({
   items: [
     {
       menuItemId: menuItem.id,
-      variantId: menuItem.variants[0].id,
+      variantId: variant.id,
       itemName: menuItem.name,
       quantity: 2,
-      unitPrice: 12.99,
-      totalPrice: 25.98,
+      unitPrice: variant.price,
+      totalPrice: variant.price * 2,
     },
   ],
   pricing: {
-    subtotal: 25.98,
-    total: 25.98,
+    subtotal: variant.price * 2,
+    total: variant.price * 2,
   },
 });
 
@@ -156,7 +156,7 @@ console.log(`Created ${result.data.length} categories`);
 
 ## Menu Items
 
-Menu items **require at least one variant** for pricing.
+Menu items **require at least one variant**. Prices live on the variants; a menu item has no price of its own. Item reads (`createItem`, `getItem`, `listItems`) return the item with its `variants` and a resolved `priceRange`.
 
 ### Create Item
 
@@ -165,7 +165,6 @@ const item = await client.menus.createItem({
   categoryId: 'cat_123',
   name: 'Caesar Salad',
   description: 'Fresh romaine with house-made dressing',
-  price: 9.99,
   isAvailable: true,
   isActive: true,
   preparationTime: 10,
@@ -192,7 +191,6 @@ const pizza = await client.menus.createItem({
   categoryId: 'cat_main',
   name: 'Margherita Pizza',
   description: 'Classic tomato and mozzarella',
-  price: 14.99,
   isAvailable: true,
   isActive: true,
   preparationTime: 20,
@@ -231,8 +229,12 @@ console.log(`Created pizza with ${pizza.variants.length} sizes`);
 const item = await client.menus.getItem('item_123');
 
 console.log(`Item: ${item.name}`);
-console.log(`Price: $${item.price}`);
-console.log(`Variants: ${item.variants?.length}`);
+console.log(`Variants: ${item.variants.length}`);
+item.variants.forEach(v => console.log(`- ${v.name}: $${v.price}`));
+
+if (item.priceRange) {
+  console.log(`Price range: $${item.priceRange.min} - $${item.priceRange.max}`);
+}
 ```
 
 ### List Items
@@ -271,7 +273,6 @@ const result = await client.menus.createItemBatch([
     categoryId: 'cat_appetizers',
     name: 'Buffalo Wings',
     description: 'Crispy wings with hot sauce',
-    price: 11.99,
     isAvailable: true,
     isActive: true,
     variants: [{ name: 'Default', price: 11.99, isDefault: true, isActive: true, isAvailable: true }],
@@ -280,7 +281,6 @@ const result = await client.menus.createItemBatch([
     categoryId: 'cat_appetizers',
     name: 'Mozzarella Sticks',
     description: 'Breaded and fried with marinara',
-    price: 8.99,
     isAvailable: true,
     isActive: true,
     variants: [{ name: 'Default', price: 8.99, isDefault: true, isActive: true, isAvailable: true }],
@@ -302,10 +302,11 @@ Manage size/price variations for menu items separately.
 const variant = await client.menuItemVariants.create({
   menuItemId: 'item_123',
   name: 'Extra Large',
-  sku: 'PIZZA-XL-001',
+  description: '16" pie',
   price: 26.99,
   isDefault: false,
-  displayOrder: 4,
+  isActive: true,
+  isAvailable: true,
 });
 
 console.log(`Variant Created: ${variant.id}`);
@@ -499,7 +500,7 @@ const binding = await client.modifiers.createBinding({
   menuItemId: 'item_burger',
   modifierGroupId: 'group_toppings',
   displayOrder: 1,
-  isRequired: false,
+  isRequiredOverride: false, // optional; overrides the group's isRequired for this item
 });
 
 console.log(`Binding Created: ${binding.id}`);
@@ -553,11 +554,22 @@ console.log(`Order Created: ${order.id}`);
 
 ### Create Delivery Order
 
+Delivery orders need a `deliveryAddress`. Only `street` is required by the schema, but a courier is quoted only for an address with street, city, state, postal code and country.
+
 ```typescript
 const order = await client.menuOrders.create({
   customerId: 'cust_789',
   type: MenuOrderType.DELIVERY,
   orderDate: Date.now(),
+  deliveryAddress: {
+    street: '123 Main St',
+    street2: 'Apt 4B',
+    city: 'Springfield',
+    state: 'IL',
+    postalCode: '62701',
+    country: 'US',
+    deliveryInstructions: 'Ring doorbell',
+  },
   items: [
     {
       menuItemId: 'item_pizza',
@@ -617,11 +629,11 @@ console.log(`Updated total: $${updated.pricing.total}`);
 ```typescript
 import { OrderStatus } from 'wiil-core-js';
 
-const updated = await client.menuOrders.updateStatus('order_123', {
+// Takes a single object; `id` identifies the order.
+// estimatedReadyTime and actualReadyTime are optional.
+const updated = await client.menuOrders.updateStatus({
   id: 'order_123',
   status: OrderStatus.CONFIRMED,
-  estimatedReadyTime: null,
-  actualReadyTime: null,
 });
 
 console.log(`Status: ${updated.status}`);
@@ -657,6 +669,7 @@ import { OrderStatus } from 'wiil-core-js';
 // OrderStatus.CONFIRMED      - 'confirmed'
 // OrderStatus.PREPARING      - 'preparing'
 // OrderStatus.READY          - 'ready'
+// OrderStatus.SHIPPED        - 'shipped'
 // OrderStatus.OUT_FOR_DELIVERY - 'out_for_delivery'
 // OrderStatus.COMPLETED      - 'completed'
 // OrderStatus.CANCELLED      - 'cancelled'
@@ -668,9 +681,10 @@ import { OrderStatus } from 'wiil-core-js';
 ```typescript
 import { MenuOrderType } from 'wiil-core-js';
 
-// MenuOrderType.DINE_IN   - 'dine_in'
-// MenuOrderType.TAKEOUT   - 'takeout'
-// MenuOrderType.DELIVERY  - 'delivery'
+// MenuOrderType.DINE_IN      - 'dine_in'
+// MenuOrderType.TAKEOUT      - 'takeout'
+// MenuOrderType.DELIVERY     - 'delivery' (requires deliveryAddress)
+// MenuOrderType.ROOM_SERVICE - 'room_service' (ordered from a hotel room)
 ```
 
 ---
@@ -717,7 +731,6 @@ async function setupRestaurant() {
     categoryId: appetizers.id,
     name: 'Buffalo Wings',
     description: 'Crispy wings with hot sauce',
-    price: 11.99,
     isAvailable: true,
     isActive: true,
     preparationTime: 15,
@@ -732,7 +745,6 @@ async function setupRestaurant() {
     categoryId: entrees.id,
     name: 'Classic Burger',
     description: 'Angus beef with all the fixings',
-    price: 14.99,
     isAvailable: true,
     isActive: true,
     preparationTime: 12,
@@ -765,12 +777,16 @@ async function setupRestaurant() {
     menuItemId: burger.id,
     modifierGroupId: toppings.id,
     displayOrder: 1,
-    isRequired: false,
   });
   console.log('Modifiers linked to burger');
 
-  // 5. Create an order
+  // 5. Create an order (unit prices come from the chosen variants)
   console.log('\nCreating order...');
+  const wings12 = wings.variants[1]; // 12 pieces
+  const burgerDefault = burger.variants[0];
+  const wingsTotal = wings12.price;
+  const burgerTotal = burgerDefault.price * 2;
+
   const order = await client.menuOrders.create({
     customerId: customer.id,
     type: MenuOrderType.DINE_IN,
@@ -778,63 +794,55 @@ async function setupRestaurant() {
     items: [
       {
         menuItemId: wings.id,
-        variantId: wings.variants[1].id, // 12 pieces
-        itemName: 'Buffalo Wings (12 pieces)',
+        variantId: wings12.id,
+        itemName: `Buffalo Wings (${wings12.name})`,
         quantity: 1,
-        unitPrice: 19.99,
-        totalPrice: 19.99,
+        unitPrice: wings12.price,
+        totalPrice: wingsTotal,
       },
       {
         menuItemId: burger.id,
-        variantId: burger.variants[0].id,
+        variantId: burgerDefault.id,
         itemName: 'Classic Burger',
         quantity: 2,
-        unitPrice: 14.99,
-        totalPrice: 29.98,
+        unitPrice: burgerDefault.price,
+        totalPrice: burgerTotal,
       },
     ],
     pricing: {
-      subtotal: 49.97,
-      total: 49.97,
+      subtotal: wingsTotal + burgerTotal,
+      total: wingsTotal + burgerTotal,
     },
   });
   console.log(`Order Created: ${order.id}`);
 
   // 6. Update order status through lifecycle
   console.log('\nProcessing order...');
-  
-  await client.menuOrders.updateStatus(order.id, {
+
+  await client.menuOrders.updateStatus({
     id: order.id,
     status: OrderStatus.CONFIRMED,
-    estimatedReadyTime: null,
-    actualReadyTime: null,
   });
   console.log('Order confirmed');
 
-  // API expects Unix timestamps (seconds)
-  const nowSec = Math.floor(Date.now() / 1000);
-  
-  await client.menuOrders.updateStatus(order.id, {
+  // Timestamps are Unix milliseconds, like orderDate (Date.now())
+  await client.menuOrders.updateStatus({
     id: order.id,
     status: OrderStatus.PREPARING,
-    estimatedReadyTime: nowSec + (15 * 60), // 15 minutes from now
-    actualReadyTime: null,
+    estimatedReadyTime: Date.now() + 15 * 60 * 1000, // 15 minutes from now
   });
   console.log('Order preparing');
 
-  await client.menuOrders.updateStatus(order.id, {
+  await client.menuOrders.updateStatus({
     id: order.id,
     status: OrderStatus.READY,
-    estimatedReadyTime: null,
-    actualReadyTime: Math.floor(Date.now() / 1000),
+    actualReadyTime: Date.now(),
   });
   console.log('Order ready');
 
-  await client.menuOrders.updateStatus(order.id, {
+  await client.menuOrders.updateStatus({
     id: order.id,
     status: OrderStatus.COMPLETED,
-    estimatedReadyTime: null,
-    actualReadyTime: null,
   });
   console.log('Order completed');
 
@@ -851,11 +859,10 @@ setupRestaurant().catch(console.error);
 ### 1. Always Include Variants
 
 ```typescript
-// Every menu item needs at least one variant
+// Every menu item needs at least one variant; the price goes on the variant
 const item = await client.menus.createItem({
   categoryId: 'cat_123',
   name: 'Caesar Salad',
-  price: 9.99,
   isAvailable: true,
   isActive: true,
   variants: [
@@ -867,7 +874,8 @@ const item = await client.menus.createItem({
 ### 2. Use variantId in Orders
 
 ```typescript
-// Order items require variantId
+// Order items require variantId; the unit price is the variant's price
+const variant = item.variants[0];
 const order = await client.menuOrders.create({
   customerId: customer.id,
   type: MenuOrderType.DINE_IN,
@@ -875,14 +883,14 @@ const order = await client.menuOrders.create({
   items: [
     {
       menuItemId: item.id,
-      variantId: item.variants[0].id,  // Required
+      variantId: variant.id,  // Required
       itemName: item.name,
       quantity: 1,
-      unitPrice: item.price,
-      totalPrice: item.price,
+      unitPrice: variant.price,
+      totalPrice: variant.price,
     },
   ],
-  pricing: { subtotal: item.price, total: item.price },
+  pricing: { subtotal: variant.price, total: variant.price },
 });
 ```
 
@@ -949,13 +957,11 @@ const order = await client.menuOrders.create({
 
 **Problem**: Status update fails
 
-**Solution**: Include all required fields:
+**Solution**: Pass a single object; only `id` and `status` are required (`estimatedReadyTime` and `actualReadyTime` are optional):
 ```typescript
-await client.menuOrders.updateStatus(orderId, {
+await client.menuOrders.updateStatus({
   id: orderId,
   status: OrderStatus.CONFIRMED,
-  estimatedReadyTime: null,
-  actualReadyTime: null,
 });
 ```
 

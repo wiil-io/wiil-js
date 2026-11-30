@@ -5,11 +5,100 @@
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import nock from 'nock';
 import { WiilClient } from '../../../client/WiilClient';
-import { MenuOrder, PaginatedResultType, MenuOrderType, OrderStatus, PaymentStatus } from 'wiil-core-js';
-import { WiilAPIError } from '../../../errors/WiilError';
+import {
+  MenuOrder,
+  MenuOrderItem,
+  CreateMenuOrder,
+  UpdateMenuOrder,
+  UpdateMenuOrderStatus,
+  OrderPricing,
+  PaginatedResultType,
+  MenuOrderType,
+  OrderStatus,
+  PaymentStatus,
+} from 'wiil-core-js';
+import { WiilAPIError, WiilValidationError } from '../../../errors/WiilError';
 
 const BASE_URL = 'https://api.wiil.io/v1';
 const API_KEY = 'test-api-key';
+
+/** Builds an order pricing breakdown with every defaulted field resolved. */
+function buildPricing(overrides: Partial<OrderPricing> = {}): OrderPricing {
+  return {
+    subtotal: 0,
+    appliedPricingRules: [],
+    totalPricingAdjustmentAmount: 0,
+    appliedDiscounts: [],
+    totalDiscountAmount: 0,
+    appliedTaxes: [],
+    totalTaxAmount: 0,
+    tax: 0,
+    tip: 0,
+    shippingAmount: 0,
+    discount: 0,
+    total: 0,
+    currency: 'USD',
+    ...overrides,
+  };
+}
+
+/** Builds a menu order line as the API returns it. */
+function buildOrderItem(overrides: Partial<MenuOrderItem> = {}): MenuOrderItem {
+  return {
+    id: 'orderitem_1',
+    menuOrderId: 'order_123',
+    menuItemId: 'item_123',
+    variantId: 'variant_123',
+    itemName: 'Burger',
+    quantity: 1,
+    unitPrice: 10.99,
+    totalPrice: 10.99,
+    specialInstructions: null,
+    customizations: null,
+    status: OrderStatus.PENDING,
+    preparationTime: null,
+    notes: null,
+    requiresAmount: false,
+    ...overrides,
+  };
+}
+
+/** Builds a menu order as the API returns it. */
+function buildOrder(overrides: Partial<MenuOrder> = {}): MenuOrder {
+  return {
+    id: 'order_123',
+    paymentLinkRequested: false,
+    terminalId: null,
+    operatorId: null,
+    orderNumber: '#1234',
+    type: MenuOrderType.TAKEOUT,
+    status: OrderStatus.PENDING,
+    items: [buildOrderItem()],
+    customerId: 'cust_123',
+    customer: null,
+    pricing: buildPricing({ subtotal: 10.99, tax: 1.10, total: 12.09 }),
+    paymentStatus: PaymentStatus.PENDING,
+    paymentMethod: null,
+    paymentReference: null,
+    orderDate: Date.now(),
+    requestedTime: null,
+    estimatedReadyTime: null,
+    actualReadyTime: null,
+    specialInstructions: null,
+    allergies: null,
+    tableNumber: null,
+    cancelReason: null,
+    notes: null,
+    serviceConversationConfigId: null,
+    deliveryAddress: null,
+    shippingQuoteId: null,
+    deliveryTrackingUrl: null,
+    tip: null,
+    createdAt: Date.now(),
+    updatedAt: Date.now(),
+    ...overrides,
+  };
+}
 
 describe('MenuOrdersResource', () => {
   let client: WiilClient;
@@ -27,7 +116,14 @@ describe('MenuOrdersResource', () => {
 
   describe('create', () => {
     it('should create a new menu order', async () => {
-      const input = {
+      const orderDate = Date.now();
+      const requestedTime = orderDate + 3600000;
+      const pricing = buildPricing({ subtotal: 25.98, tax: 2.60, tip: 5.00, total: 33.58 });
+
+      const input: CreateMenuOrder = {
+        paymentLinkRequested: true,
+        terminalId: null,
+        operatorId: null,
         type: MenuOrderType.TAKEOUT,
         status: OrderStatus.PENDING,
         items: [
@@ -48,34 +144,31 @@ describe('MenuOrdersResource', () => {
             ],
             status: OrderStatus.PENDING,
             preparationTime: 15,
+            notes: null,
           },
         ],
         customerId: 'cust_456',
-        pricing: {
-          subtotal: 25.98,
-          tax: 2.60,
-          tip: 5.00,
-          shippingAmount: 0,
-          discount: 0,
-          total: 33.58,
-          currency: 'USD',
-        },
+        customer: null,
+        pricing,
         paymentStatus: PaymentStatus.PENDING,
         paymentMethod: 'credit_card',
-        orderDate: Date.now(),
-        requestedTime: Date.now() + 3600000,
+        paymentReference: null,
+        orderDate,
+        requestedTime,
+        estimatedReadyTime: null,
         specialInstructions: 'Call upon arrival',
+        allergies: null,
+        tableNumber: null,
+        cancelReason: null,
+        notes: null,
+        deliveryAddress: null,
+        tip: 5.00,
       };
 
-      const mockResponse: MenuOrder = {
-        id: 'order_123',
-        orderNumber: '#1234',
-        type: MenuOrderType.TAKEOUT,
-        status: OrderStatus.PENDING,
+      const mockResponse = buildOrder({
+        paymentLinkRequested: true,
         items: [
-          {
-            id: 'orderitem_1',
-            menuOrderId: 'order_123',
+          buildOrderItem({
             menuItemId: 'item_123',
             variantId: 'variant_123',
             itemName: 'Cheeseburger',
@@ -90,30 +183,19 @@ describe('MenuOrdersResource', () => {
                 additionalCost: 1.50,
               },
             ],
-            status: OrderStatus.PENDING,
             preparationTime: 15,
-          },
+          }),
         ],
         customerId: 'cust_456',
-        pricing: {
-          subtotal: 25.98,
-          tax: 2.60,
-          tip: 5.00,
-          shippingAmount: 0,
-          discount: 0,
-          total: 33.58,
-          currency: 'USD',
-        },
-        paymentStatus: PaymentStatus.PENDING,
+        pricing,
         paymentMethod: 'credit_card',
-        orderDate: Date.now(),
-        requestedTime: Date.now() + 3600000,
-        estimatedReadyTime: Date.now() + 1800000,
+        orderDate,
+        requestedTime,
+        estimatedReadyTime: orderDate + 1800000,
         specialInstructions: 'Call upon arrival',
         serviceConversationConfigId: 'config_789',
-        createdAt: Date.now(),
-        updatedAt: Date.now(),
-      };
+        tip: 5.00,
+      });
 
       nock(BASE_URL)
         .post('/menu-orders', input)
@@ -129,12 +211,30 @@ describe('MenuOrdersResource', () => {
       expect(result.id).toBe('order_123');
       expect(result.orderNumber).toBe('#1234');
       expect(result.type).toBe(MenuOrderType.TAKEOUT);
+      expect(result.paymentLinkRequested).toBe(true);
       expect(result.items).toHaveLength(1);
       expect(result.items[0].itemName).toBe('Cheeseburger');
+      expect(result.items[0].requiresAmount).toBe(false);
     });
 
     it('should create a delivery order with address', async () => {
-      const input = {
+      const orderDate = Date.now();
+      const pricing = buildPricing({ subtotal: 18.99, tax: 1.90, shippingAmount: 4.99, total: 25.88 });
+      const deliveryAddress = {
+        street: '123 Main St',
+        street2: 'Apt 4B',
+        city: 'New York',
+        state: 'NY',
+        postalCode: '10001',
+        country: 'US',
+        deliveryInstructions: 'Ring doorbell',
+        coordinates: null,
+      };
+
+      const input: CreateMenuOrder = {
+        paymentLinkRequested: false,
+        terminalId: null,
+        operatorId: null,
         type: MenuOrderType.DELIVERY,
         status: OrderStatus.PENDING,
         items: [
@@ -145,66 +245,52 @@ describe('MenuOrdersResource', () => {
             quantity: 1,
             unitPrice: 18.99,
             totalPrice: 18.99,
+            specialInstructions: null,
+            customizations: null,
             status: OrderStatus.PENDING,
+            preparationTime: null,
+            notes: null,
           },
         ],
         customerId: 'cust_789',
-        pricing: {
-          subtotal: 18.99,
-          tax: 1.90,
-          tip: 0,
-          shippingAmount: 5.00,
-          discount: 0,
-          total: 25.89,
-          currency: 'USD',
-        },
+        customer: null,
+        pricing,
         paymentStatus: PaymentStatus.PAID,
-        orderDate: Date.now(),
-        deliveryAddress: {
-          street: '123 Main St',
-          city: 'New York',
-          postalCode: '10001',
-        },
+        paymentMethod: null,
+        paymentReference: null,
+        orderDate,
+        requestedTime: null,
+        estimatedReadyTime: null,
+        specialInstructions: null,
+        allergies: null,
+        tableNumber: null,
+        cancelReason: null,
+        notes: null,
+        deliveryAddress,
+        tip: null,
       };
 
-      const mockResponse: MenuOrder = {
+      const mockResponse = buildOrder({
         id: 'order_456',
         orderNumber: '#1235',
         type: MenuOrderType.DELIVERY,
-        status: OrderStatus.PENDING,
         items: [
-          {
+          buildOrderItem({
             id: 'orderitem_2',
             menuOrderId: 'order_456',
             menuItemId: 'item_456',
             variantId: 'variant_456',
             itemName: 'Pizza',
-            quantity: 1,
             unitPrice: 18.99,
             totalPrice: 18.99,
-            status: OrderStatus.PENDING,
-          },
+          }),
         ],
         customerId: 'cust_789',
-        pricing: {
-          subtotal: 18.99,
-          tax: 1.90,
-          tip: 0,
-          shippingAmount: 5.00,
-          discount: 0,
-          total: 25.89,
-          currency: 'USD',
-        },
+        pricing,
         paymentStatus: PaymentStatus.PAID,
-        orderDate: Date.now(),
-        deliveryAddress: {
-          street: '123 Main St',
-          city: 'New York',
-          postalCode: '10001',
-        },
-        createdAt: Date.now(),
-        updatedAt: Date.now(),
-      };
+        orderDate,
+        deliveryAddress,
+      });
 
       nock(BASE_URL)
         .post('/menu-orders', input)
@@ -221,44 +307,31 @@ describe('MenuOrdersResource', () => {
       expect(result.deliveryAddress).toBeDefined();
       expect(result.deliveryAddress?.street).toBe('123 Main St');
     });
+
+    it('should throw validation error when the order has no items', async () => {
+      const input = {
+        type: MenuOrderType.TAKEOUT,
+        items: [],
+        customerId: 'cust_456',
+        pricing: buildPricing(),
+        orderDate: Date.now(),
+      } as unknown as CreateMenuOrder;
+
+      await expect(
+        client.menuOrders.create(input)
+      ).rejects.toThrow(WiilValidationError);
+    });
   });
 
   describe('get', () => {
     it('should retrieve a menu order by ID', async () => {
-      const mockResponse: MenuOrder = {
-        id: 'order_123',
-        orderNumber: '#1234',
+      const mockResponse = buildOrder({
         type: MenuOrderType.DINE_IN,
         status: OrderStatus.PREPARING,
-        items: [
-          {
-            id: 'orderitem_1',
-            menuOrderId: 'order_123',
-            menuItemId: 'item_123',
-            itemName: 'Pasta Carbonara',
-            quantity: 1,
-            unitPrice: 16.99,
-            totalPrice: 16.99,
-            status: OrderStatus.PREPARING,
-          },
-        ],
-        customerId: 'cust_123',
-        pricing: {
-          subtotal: 16.99,
-          tax: 1.70,
-          tip: 0,
-          shippingAmount: 0,
-          discount: 0,
-          total: 18.69,
-          currency: 'USD',
-        },
-        paymentStatus: PaymentStatus.PENDING,
-        orderDate: Date.now(),
+        items: [buildOrderItem({ itemName: 'Steak', unitPrice: 32.99, totalPrice: 32.99, status: OrderStatus.PREPARING })],
+        pricing: buildPricing({ subtotal: 32.99, tax: 3.30, total: 36.29 }),
         tableNumber: 'T-15',
-        source: 'direct',
-        createdAt: Date.now(),
-        updatedAt: Date.now(),
-      };
+      });
 
       nock(BASE_URL)
         .get('/menu-orders/order_123')
@@ -293,44 +366,14 @@ describe('MenuOrdersResource', () => {
 
   describe('getByCustomer', () => {
     it('should retrieve menu orders by customer ID', async () => {
-      const mockOrders: MenuOrder[] = [
-        {
-          id: 'order_1',
-          orderNumber: '#1000',
-          type: MenuOrderType.TAKEOUT,
-          status: OrderStatus.COMPLETED,
-          items: [
-            {
-              id: 'orderitem_1',
-              menuOrderId: 'order_1',
-              menuItemId: 'item_1',
-              itemName: 'Burger',
-              quantity: 1,
-              unitPrice: 10.99,
-              totalPrice: 10.99,
-              status: OrderStatus.COMPLETED,
-            },
-          ],
-          customerId: 'cust_123',
-          pricing: {
-            subtotal: 10.99,
-            tax: 1.10,
-            tip: 0,
-            shippingAmount: 0,
-            discount: 0,
-            total: 12.09,
-            currency: 'USD',
-          },
-          paymentStatus: PaymentStatus.PAID,
-          orderDate: Date.now() - 86400000,
-          source: 'web',
-          createdAt: Date.now() - 86400000,
-          updatedAt: Date.now() - 86400000,
-        },
-      ];
-
       const mockResponse: PaginatedResultType<MenuOrder> = {
-        data: mockOrders,
+        data: [
+          buildOrder({
+            status: OrderStatus.COMPLETED,
+            items: [buildOrderItem({ status: OrderStatus.COMPLETED })],
+            paymentStatus: PaymentStatus.PAID,
+          }),
+        ],
         meta: {
           page: 1,
           pageSize: 20,
@@ -357,48 +400,51 @@ describe('MenuOrdersResource', () => {
     });
   });
 
+  describe('getByStatus', () => {
+    it('should retrieve menu orders by status with pagination', async () => {
+      const mockResponse: PaginatedResultType<MenuOrder> = {
+        data: [buildOrder({ status: OrderStatus.READY })],
+        meta: {
+          page: 2,
+          pageSize: 10,
+          totalCount: 11,
+          totalPages: 2,
+          hasNextPage: false,
+          hasPreviousPage: true,
+        },
+      };
+
+      nock(BASE_URL)
+        .get('/menu-orders/by-status/ready')
+        .query({ page: '2', pageSize: '10' })
+        .matchHeader('X-Wiil-Api-Key', API_KEY)
+        .reply(200, {
+          success: true,
+          data: mockResponse,
+          metadata: { timestamp: Date.now(), version: 'v1' },
+        });
+
+      const result = await client.menuOrders.getByStatus(OrderStatus.READY, { page: 2, pageSize: 10 });
+
+      expect(result.data[0].status).toBe(OrderStatus.READY);
+      expect(result.meta.page).toBe(2);
+    });
+  });
+
   describe('update', () => {
     it('should update a menu order', async () => {
-      const updateData = {
+      const updateData: UpdateMenuOrder = {
         id: 'order_123',
         status: OrderStatus.READY,
         estimatedReadyTime: Date.now() + 600000,
       };
 
-      const mockResponse: MenuOrder = {
-        id: 'order_123',
-        orderNumber: '#1234',
-        type: MenuOrderType.TAKEOUT,
+      const mockResponse = buildOrder({
         status: OrderStatus.READY,
-        items: [
-          {
-            id: 'orderitem_1',
-            menuOrderId: 'order_123',
-            menuItemId: 'item_123',
-            itemName: 'Burger',
-            quantity: 1,
-            unitPrice: 10.99,
-            totalPrice: 10.99,
-            status: OrderStatus.READY,
-          },
-        ],
-        customerId: 'cust_123',
-        pricing: {
-          subtotal: 10.99,
-          tax: 1.10,
-          tip: 0,
-          shippingAmount: 0,
-          discount: 0,
-          total: 12.09,
-          currency: 'USD',
-        },
+        items: [buildOrderItem({ status: OrderStatus.READY })],
         paymentStatus: PaymentStatus.PAID,
-        orderDate: Date.now(),
-        estimatedReadyTime: Date.now() + 600000,
-        source: 'direct',
-        createdAt: Date.now(),
-        updatedAt: Date.now(),
-      };
+        estimatedReadyTime: updateData.estimatedReadyTime,
+      });
 
       nock(BASE_URL)
         .patch('/menu-orders', updateData)
@@ -414,46 +460,49 @@ describe('MenuOrdersResource', () => {
       expect(result.status).toBe(OrderStatus.READY);
       expect(result.estimatedReadyTime).toBeDefined();
     });
-  });
 
-  describe('updateStatus', () => {
-    it('should update menu order status', async () => {
-      const mockResponse: MenuOrder = {
+    it('should replace the order lines, changing lines with an id and adding lines without one', async () => {
+      const updateData: UpdateMenuOrder = {
         id: 'order_123',
-        orderNumber: '#1234',
-        type: MenuOrderType.DINE_IN,
-        status: OrderStatus.PREPARING,
         items: [
           {
             id: 'orderitem_1',
-            menuOrderId: 'order_123',
             menuItemId: 'item_123',
-            itemName: 'Steak',
+            variantId: 'variant_123',
+            itemName: 'Burger',
+            quantity: 2,
+            unitPrice: 10.99,
+            totalPrice: 21.98,
+          },
+          {
+            menuItemId: 'item_fries',
+            variantId: 'variant_fries_large',
+            itemName: 'Fries',
             quantity: 1,
-            unitPrice: 25.99,
-            totalPrice: 25.99,
-            status: OrderStatus.PREPARING,
+            unitPrice: 4.49,
+            totalPrice: 4.49,
+            specialInstructions: 'Extra crispy',
           },
         ],
-        customerId: 'cust_456',
-        pricing: {
-          subtotal: 25.99,
-          tax: 2.60,
-          tip: 0,
-          shippingAmount: 0,
-          discount: 0,
-          total: 28.59,
-          currency: 'USD',
-        },
-        paymentStatus: PaymentStatus.PENDING,
-        orderDate: Date.now(),
-        source: 'direct',
-        createdAt: Date.now(),
-        updatedAt: Date.now(),
       };
 
+      const mockResponse = buildOrder({
+        items: [
+          buildOrderItem({ quantity: 2, totalPrice: 21.98 }),
+          buildOrderItem({
+            id: 'orderitem_2',
+            menuItemId: 'item_fries',
+            variantId: 'variant_fries_large',
+            itemName: 'Fries',
+            unitPrice: 4.49,
+            totalPrice: 4.49,
+            specialInstructions: 'Extra crispy',
+          }),
+        ],
+      });
+
       nock(BASE_URL)
-        .patch('/menu-orders/order_123/status', { id: 'order_123', status: OrderStatus.PREPARING })
+        .patch('/menu-orders', updateData)
         .matchHeader('X-Wiil-Api-Key', API_KEY)
         .reply(200, {
           success: true,
@@ -461,48 +510,82 @@ describe('MenuOrdersResource', () => {
           metadata: { timestamp: Date.now(), version: 'v1' },
         });
 
-      const result = await client.menuOrders.updateStatus('order_123', { id: 'order_123', status: OrderStatus.PREPARING });
+      const result = await client.menuOrders.update(updateData);
+
+      expect(result.items).toHaveLength(2);
+      expect(result.items[0].quantity).toBe(2);
+      expect(result.items[1].itemName).toBe('Fries');
+    });
+
+    it('should throw validation error when an order line is listed twice', async () => {
+      const line = {
+        id: 'orderitem_1',
+        menuItemId: 'item_123',
+        variantId: 'variant_123',
+        itemName: 'Burger',
+        quantity: 1,
+        unitPrice: 10.99,
+        totalPrice: 10.99,
+      };
+      const updateData: UpdateMenuOrder = {
+        id: 'order_123',
+        items: [line, { ...line, quantity: 2, totalPrice: 21.98 }],
+      };
+
+      await expect(
+        client.menuOrders.update(updateData)
+      ).rejects.toThrow(WiilValidationError);
+    });
+  });
+
+  describe('updateStatus', () => {
+    it('should update menu order status', async () => {
+      const statusUpdate: UpdateMenuOrderStatus = {
+        id: 'order_123',
+        status: OrderStatus.PREPARING,
+        estimatedReadyTime: Date.now() + 900000,
+      };
+
+      const mockResponse = buildOrder({
+        type: MenuOrderType.DINE_IN,
+        status: OrderStatus.PREPARING,
+        items: [buildOrderItem({ status: OrderStatus.PREPARING })],
+        estimatedReadyTime: statusUpdate.estimatedReadyTime,
+      });
+
+      nock(BASE_URL)
+        .patch('/menu-orders/order_123/status', statusUpdate)
+        .matchHeader('X-Wiil-Api-Key', API_KEY)
+        .reply(200, {
+          success: true,
+          data: mockResponse,
+          metadata: { timestamp: Date.now(), version: 'v1' },
+        });
+
+      const result = await client.menuOrders.updateStatus(statusUpdate);
 
       expect(result.status).toBe(OrderStatus.PREPARING);
+      expect(result.estimatedReadyTime).toBe(statusUpdate.estimatedReadyTime);
+    });
+
+    it('should throw validation error for an unknown status', async () => {
+      const statusUpdate = { id: 'order_123', status: 'plated' } as unknown as UpdateMenuOrderStatus;
+
+      await expect(
+        client.menuOrders.updateStatus(statusUpdate)
+      ).rejects.toThrow(WiilValidationError);
     });
   });
 
   describe('cancel', () => {
     it('should cancel a menu order', async () => {
-      const mockResponse: MenuOrder = {
-        id: 'order_123',
-        orderNumber: '#1234',
+      const mockResponse = buildOrder({
         type: MenuOrderType.DELIVERY,
         status: OrderStatus.CANCELLED,
-        items: [
-          {
-            id: 'orderitem_1',
-            menuOrderId: 'order_123',
-            menuItemId: 'item_123',
-            itemName: 'Pizza',
-            quantity: 1,
-            unitPrice: 18.99,
-            totalPrice: 18.99,
-            status: OrderStatus.CANCELLED,
-          },
-        ],
-        customerId: 'cust_789',
-        pricing: {
-          subtotal: 18.99,
-          tax: 1.90,
-          tip: 0,
-          shippingAmount: 0,
-          discount: 0,
-          total: 20.89,
-          currency: 'USD',
-        },
+        items: [buildOrderItem({ status: OrderStatus.CANCELLED })],
         paymentStatus: PaymentStatus.REFUNDED,
-        orderDate: Date.now(),
         cancelReason: 'Customer requested cancellation',
-        source: 'phone',
-        createdAt: Date.now(),
-        updatedAt: Date.now(),
-      };
+      });
 
       nock(BASE_URL)
         .post('/menu-orders/order_123/cancel', { cancelReason: 'Customer requested cancellation' })
@@ -538,44 +621,15 @@ describe('MenuOrdersResource', () => {
 
   describe('list', () => {
     it('should list menu orders with pagination', async () => {
-      const mockOrders: MenuOrder[] = [
-        {
-          id: 'order_1',
-          orderNumber: '#1000',
-          type: MenuOrderType.DINE_IN,
-          status: OrderStatus.COMPLETED,
-          items: [
-            {
-              id: 'orderitem_1',
-              menuOrderId: 'order_1',
-              menuItemId: 'item_1',
-              itemName: 'Salad',
-              quantity: 1,
-              unitPrice: 8.99,
-              totalPrice: 8.99,
-              status: OrderStatus.COMPLETED,
-            },
-          ],
-          customerId: 'cust_1',
-          pricing: {
-            subtotal: 8.99,
-            tax: 0.90,
-            tip: 0,
-            shippingAmount: 0,
-            discount: 0,
-            total: 9.89,
-            currency: 'USD',
-          },
-          paymentStatus: PaymentStatus.PAID,
-          orderDate: Date.now(),
-          source: 'direct',
-          createdAt: Date.now(),
-          updatedAt: Date.now(),
-        },
-      ];
-
       const mockResponse: PaginatedResultType<MenuOrder> = {
-        data: mockOrders,
+        data: [
+          buildOrder({
+            type: MenuOrderType.DINE_IN,
+            status: OrderStatus.COMPLETED,
+            items: [buildOrderItem({ status: OrderStatus.COMPLETED })],
+            paymentStatus: PaymentStatus.PAID,
+          }),
+        ],
         meta: {
           page: 1,
           pageSize: 20,

@@ -20,7 +20,7 @@ const BATCH_LIMIT = 100;
  * Resource class for managing product variants in the WIIL Platform.
  *
  * @remarks
- * Provides methods for creating, retrieving, updating, deleting, and listing
+ * Provides methods for creating, retrieving, updating, and deleting
  * product variants. Variants represent individual SKU-level items with axis
  * value selections (e.g., size, color). Variants can override parent product
  * attributes for pricing, inventory, and physical properties.
@@ -82,7 +82,7 @@ export class ProductVariantsResource {
    * @throws {@link WiilNetworkError} - When network communication fails
    */
   public async getBySku(sku: string): Promise<ProductVariant | null> {
-    return this.http.get<ProductVariant | null>(`${this.resource_path}/by-sku/${sku}`);
+    return this.http.get<ProductVariant | null>(`${this.resource_path}/by-sku/${encodeURIComponent(sku)}`);
   }
 
   /**

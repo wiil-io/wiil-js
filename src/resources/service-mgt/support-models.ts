@@ -76,7 +76,7 @@ export class SupportModelsResource {
   /**
    * Lists all support models in the registry.
    *
-   * @returns Promise resolving to array of all support models
+   * @returns Promise resolving to paginated list of all support models
    *
    * @throws {@link WiilAPIError} - When the API returns an error
    * @throws {@link WiilNetworkError} - When network communication fails
@@ -217,49 +217,9 @@ export class SupportModelsResource {
   }
 
   /**
-   * Retrieves the default Translation Speech-to-Text model.
-   *
-   * @returns Promise resolving to the default translation STT model or null
-   *
-   * @throws {@link WiilAPIError} - When the API returns an error
-   * @throws {@link WiilNetworkError} - When network communication fails
-   *
-   * @example
-   * ```typescript
-   * const model = await client.supportModels.getDefaultTranslationSTT();
-   * if (model) {
-   *   console.log('Default translation STT model:', model.name);
-   * }
-   * ```
-   */
-  public async getDefaultTranslationSTT(): Promise<WiilSupportModel | null> {
-    return this.http.get<WiilSupportModel | null>(`${this.resource_path}/defaults/translation-stt`);
-  }
-
-  /**
-   * Retrieves the default Translation Text-to-Speech model.
-   *
-   * @returns Promise resolving to the default translation TTS model or null
-   *
-   * @throws {@link WiilAPIError} - When the API returns an error
-   * @throws {@link WiilNetworkError} - When network communication fails
-   *
-   * @example
-   * ```typescript
-   * const model = await client.supportModels.getDefaultTranslationTTS();
-   * if (model) {
-   *   console.log('Default translation TTS model:', model.name);
-   * }
-   * ```
-   */
-  public async getDefaultTranslationTTS(): Promise<WiilSupportModel | null> {
-    return this.http.get<WiilSupportModel | null>(`${this.resource_path}/defaults/translation-tts`);
-  }
-
-  /**
    * Retrieves a model by LLM type and proprietor (internal lookup method).
    *
-   * @param type - LLM type (e.g., 'TEXT', 'VOICE', 'MULTI_MODE')
+   * @param type - LLM type value (e.g., LLMType.TEXT_PROCESSING ('text'), LLMType.MULTI_MODE ('multi_mode'))
    * @param proprietor - Model proprietor (e.g., 'OpenAI', 'Anthropic', 'Google')
    * @returns Promise resolving to the matching model or null
    *
@@ -268,7 +228,7 @@ export class SupportModelsResource {
    *
    * @example
    * ```typescript
-   * const model = await client.supportModels.getByTypeAndProprietor('TEXT', 'OpenAI');
+   * const model = await client.supportModels.getByTypeAndProprietor(LLMType.TEXT_PROCESSING, SupportedProprietor.OPENAI);
    * if (model) {
    *   console.log('Found model:', model.name);
    * }

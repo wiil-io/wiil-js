@@ -5,7 +5,7 @@
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import nock from 'nock';
 import { WiilClient } from '../../client/WiilClient';
-import { Project, PaginatedResultType, ServiceStatus } from 'wiil-core-js';
+import { Project, PaginatedResultType, ServiceStatus, CreateProjectSchema } from 'wiil-core-js';
 import { WiilAPIError, WiilValidationError } from '../../errors/WiilError';
 
 const BASE_URL = 'https://api.wiil.io/v1';
@@ -45,7 +45,7 @@ describe('ProjectsResource', () => {
       };
 
       nock(BASE_URL)
-        .post('/projects', input)
+        .post('/projects', CreateProjectSchema.parse(input))
         .matchHeader('X-Wiil-Api-Key', API_KEY)
         .reply(200, {
           success: true,

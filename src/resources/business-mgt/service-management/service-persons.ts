@@ -120,6 +120,18 @@ export class ServicePersonsResource {
   }
 
   /**
+   * Retrieves the service person linked to a user account.
+   *
+   * @param accountId - User account ID
+   * @returns The matching service person, or null when the account has no service person
+   */
+  public async getByAccount(accountId: string): Promise<ServicePerson | null> {
+    return this.http.get<ServicePerson | null>(
+      `${this.resource_path}/by-account/${accountId}`
+    );
+  }
+
+  /**
    * Retrieves service persons by location.
    *
    * @param locationId - Location ID

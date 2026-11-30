@@ -5,11 +5,29 @@
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import nock from 'nock';
 import { WiilClient } from '../../../client/WiilClient';
-import { AppointmentFieldConfig, PaginatedResultType } from 'wiil-core-js';
-import { WiilAPIError } from '../../../errors/WiilError';
+import { BusinessIntegrationProvider, BusinessSupportServices } from 'wiil-core-js';
+import { WiilAPIError, WiilValidationError } from '../../../errors/WiilError';
 
 const BASE_URL = 'https://api.wiil.io/v1';
 const API_KEY = 'test-api-key';
+const TIMESTAMP = 1735689600;
+
+/**
+ * Builds an appointment field config shaped like the API response.
+ */
+function buildConfig(overrides: Record<string, unknown> = {}) {
+  return {
+    id: 'afc_123',
+    fields: [],
+    groups: [],
+    reuseDetails: false,
+    ensureEmail: false,
+    ensurePhone: false,
+    createdAt: TIMESTAMP,
+    updatedAt: TIMESTAMP,
+    ...overrides,
+  };
+}
 
 describe('AppointmentFieldConfigsResource', () => {
   let client: WiilClient;
@@ -32,24 +50,13 @@ describe('AppointmentFieldConfigsResource', () => {
           { fieldKey: 'allergies', fieldType: 'text', label: 'Allergies' },
           { fieldKey: 'notes', fieldType: 'textarea', label: 'Special Notes' },
         ],
+        groups: [],
         reuseDetails: true,
         ensureEmail: true,
         ensurePhone: true,
       };
 
-      const mockResponse: AppointmentFieldConfig = {
-        id: 'afc_123',
-        fields: [
-          { fieldKey: 'allergies', fieldType: 'text', label: 'Allergies' },
-          { fieldKey: 'notes', fieldType: 'textarea', label: 'Special Notes' },
-        ],
-        groups: [],
-        reuseDetails: true,
-        ensureEmail: true,
-        ensurePhone: true,
-        createdAt: Date.now(),
-        updatedAt: Date.now(),
-      };
+      const mockResponse = buildConfig({ ...input });
 
       nock(BASE_URL)
         .post('/appointment-field-configs', input)
@@ -85,23 +92,7 @@ describe('AppointmentFieldConfigsResource', () => {
         ensurePhone: false,
       };
 
-      const mockResponse: AppointmentFieldConfig = {
-        id: 'afc_456',
-        fields: [
-          { fieldKey: 'medical_history', fieldType: 'textarea', label: 'Medical History', groupKey: 'medical' },
-          { fieldKey: 'allergies', fieldType: 'text', label: 'Allergies', groupKey: 'medical' },
-          { fieldKey: 'hair_length', fieldType: 'select', label: 'Hair Length', groupKey: 'preferences' },
-        ],
-        groups: [
-          { groupKey: 'medical', label: 'Medical Information' },
-          { groupKey: 'preferences', label: 'Style Preferences' },
-        ],
-        reuseDetails: false,
-        ensureEmail: false,
-        ensurePhone: false,
-        createdAt: Date.now(),
-        updatedAt: Date.now(),
-      };
+      const mockResponse = buildConfig({ id: 'afc_456', ...input });
 
       nock(BASE_URL)
         .post('/appointment-field-configs', input)
@@ -119,30 +110,14 @@ describe('AppointmentFieldConfigsResource', () => {
       expect(result.groups[0].label).toBe('Medical Information');
     });
 
-    it('should create a field config with select field options', async () => {
+    it('should create a field config with select field options and validation', async () => {
       const input = {
         fields: [
           {
             fieldKey: 'hair_length',
             fieldType: 'select',
             label: 'Hair Length',
-            options: [
-              { value: 'short', label: 'Short' },
-              { value: 'medium', label: 'Medium' },
-              { value: 'long', label: 'Long' },
-            ],
-          },
-        ],
-        reuseDetails: true,
-      };
-
-      const mockResponse: AppointmentFieldConfig = {
-        id: 'afc_789',
-        fields: [
-          {
-            fieldKey: 'hair_length',
-            fieldType: 'select',
-            label: 'Hair Length',
+            validation: { required: true },
             options: [
               { value: 'short', label: 'Short' },
               { value: 'medium', label: 'Medium' },
@@ -154,9 +129,9 @@ describe('AppointmentFieldConfigsResource', () => {
         reuseDetails: true,
         ensureEmail: false,
         ensurePhone: false,
-        createdAt: Date.now(),
-        updatedAt: Date.now(),
       };
+
+      const mockResponse = buildConfig({ id: 'afc_789', ...input });
 
       nock(BASE_URL)
         .post('/appointment-field-configs', input)
@@ -171,24 +146,53 @@ describe('AppointmentFieldConfigsResource', () => {
 
       expect(result.fields[0].options).toHaveLength(3);
       expect(result.fields[0].fieldKey).toBe('hair_length');
+      expect(result.fields[0].validation?.required).toBe(true);
+    });
+
+    it('should create a field config scoped to a support service with channel mappings', async () => {
+      const input = {
+        fields: [],
+        groups: [],
+        reuseDetails: false,
+        ensureEmail: true,
+        ensurePhone: false,
+        supportService: BusinessSupportServices.APPOINTMENT_MANAGEMENT,
+        channelMappings: [
+          {
+            businessIntegrationConfigurationId: 'bic_1',
+            businessIntegrationProvider: BusinessIntegrationProvider.ZOHO_BOOKINGS,
+            externalFieldConfigId: 'zb_form_1',
+          },
+        ],
+      };
+
+      const mockResponse = buildConfig({ id: 'afc_scoped', ...input });
+
+      nock(BASE_URL)
+        .post('/appointment-field-configs', input)
+        .matchHeader('X-Wiil-Api-Key', API_KEY)
+        .reply(200, {
+          success: true,
+          data: mockResponse,
+          metadata: { timestamp: Date.now(), version: 'v1' },
+        });
+
+      const result = await client.appointmentFieldConfigs.create(input);
+
+      expect(result.supportService).toBe(BusinessSupportServices.APPOINTMENT_MANAGEMENT);
+      expect(result.channelMappings![0].externalFieldConfigId).toBe('zb_form_1');
     });
 
     it('should create a minimal field config', async () => {
       const input = {
         fields: [],
-        reuseDetails: false,
-      };
-
-      const mockResponse: AppointmentFieldConfig = {
-        id: 'afc_minimal',
-        fields: [],
         groups: [],
         reuseDetails: false,
         ensureEmail: false,
         ensurePhone: false,
-        createdAt: Date.now(),
-        updatedAt: Date.now(),
       };
+
+      const mockResponse = buildConfig({ id: 'afc_minimal' });
 
       nock(BASE_URL)
         .post('/appointment-field-configs', input)
@@ -204,22 +208,29 @@ describe('AppointmentFieldConfigsResource', () => {
       expect(result.fields).toHaveLength(0);
       expect(result.groups).toHaveLength(0);
     });
+
+    it('should throw validation error for an invalid field key', async () => {
+      const input = {
+        fields: [{ fieldKey: 'HairLength', fieldType: 'text', label: 'Hair Length' }],
+        groups: [],
+        reuseDetails: false,
+        ensureEmail: false,
+        ensurePhone: false,
+      };
+
+      await expect(
+        client.appointmentFieldConfigs.create(input)
+      ).rejects.toThrow(WiilValidationError);
+    });
   });
 
   describe('get', () => {
     it('should retrieve an appointment field config by ID', async () => {
-      const mockResponse: AppointmentFieldConfig = {
-        id: 'afc_123',
-        fields: [
-          { fieldKey: 'allergies', fieldType: 'text', label: 'Allergies' },
-        ],
-        groups: [],
+      const mockResponse = buildConfig({
+        fields: [{ fieldKey: 'allergies', fieldType: 'text', label: 'Allergies' }],
         reuseDetails: true,
         ensureEmail: true,
-        ensurePhone: false,
-        createdAt: Date.now(),
-        updatedAt: Date.now(),
-      };
+      });
 
       nock(BASE_URL)
         .get('/appointment-field-configs/afc_123')
@@ -252,278 +263,23 @@ describe('AppointmentFieldConfigsResource', () => {
     });
   });
 
-  describe('getWithEmailRequired', () => {
-    it('should retrieve configs with email requirement', async () => {
-      const mockConfigs: AppointmentFieldConfig[] = [
-        {
-          id: 'afc_1',
-          fields: [],
-          groups: [],
-          reuseDetails: false,
-          ensureEmail: true,
-          ensurePhone: false,
-          createdAt: Date.now(),
-          updatedAt: Date.now(),
-        },
-        {
-          id: 'afc_2',
-          fields: [{ fieldKey: 'notes', fieldType: 'text', label: 'Notes' }],
-          groups: [],
-          reuseDetails: true,
-          ensureEmail: true,
-          ensurePhone: true,
-          createdAt: Date.now(),
-          updatedAt: Date.now(),
-        },
-      ];
-
-      const mockResponse: PaginatedResultType<AppointmentFieldConfig> = {
-        data: mockConfigs,
-        meta: {
-          page: 1,
-          pageSize: 20,
-          totalCount: 2,
-          totalPages: 1,
-          hasNextPage: false,
-          hasPreviousPage: false,
-        },
-      };
-
-      nock(BASE_URL)
-        .get('/appointment-field-configs/with-email-required')
-        .query({ ensureEmail: 'true' })
-        .matchHeader('X-Wiil-Api-Key', API_KEY)
-        .reply(200, {
-          success: true,
-          data: mockResponse,
-          metadata: { timestamp: Date.now(), version: 'v1' },
-        });
-
-      const result = await client.appointmentFieldConfigs.getWithEmailRequired();
-
-      expect(result.data).toHaveLength(2);
-      expect(result.data.every(c => c.ensureEmail === true)).toBe(true);
-    });
-
-    it('should get email required configs with pagination', async () => {
-      const mockResponse: PaginatedResultType<AppointmentFieldConfig> = {
-        data: [],
-        meta: {
-          page: 2,
-          pageSize: 10,
-          totalCount: 25,
-          totalPages: 3,
-          hasNextPage: true,
-          hasPreviousPage: true,
-        },
-      };
-
-      nock(BASE_URL)
-        .get('/appointment-field-configs/with-email-required')
-        .query({ ensureEmail: 'true', page: '2', pageSize: '10' })
-        .matchHeader('X-Wiil-Api-Key', API_KEY)
-        .reply(200, {
-          success: true,
-          data: mockResponse,
-          metadata: { timestamp: Date.now(), version: 'v1' },
-        });
-
-      const result = await client.appointmentFieldConfigs.getWithEmailRequired({
-        page: 2,
-        pageSize: 10,
-      });
-
-      expect(result.meta.page).toBe(2);
-      expect(result.meta.hasNextPage).toBe(true);
-    });
-  });
-
-  describe('getWithPhoneRequired', () => {
-    it('should retrieve configs with phone requirement', async () => {
-      const mockConfigs: AppointmentFieldConfig[] = [
-        {
-          id: 'afc_1',
-          fields: [],
-          groups: [],
-          reuseDetails: false,
-          ensureEmail: false,
-          ensurePhone: true,
-          createdAt: Date.now(),
-          updatedAt: Date.now(),
-        },
-      ];
-
-      const mockResponse: PaginatedResultType<AppointmentFieldConfig> = {
-        data: mockConfigs,
-        meta: {
-          page: 1,
-          pageSize: 20,
-          totalCount: 1,
-          totalPages: 1,
-          hasNextPage: false,
-          hasPreviousPage: false,
-        },
-      };
-
-      nock(BASE_URL)
-        .get('/appointment-field-configs/with-phone-required')
-        .query({ ensurePhone: 'true' })
-        .matchHeader('X-Wiil-Api-Key', API_KEY)
-        .reply(200, {
-          success: true,
-          data: mockResponse,
-          metadata: { timestamp: Date.now(), version: 'v1' },
-        });
-
-      const result = await client.appointmentFieldConfigs.getWithPhoneRequired();
-
-      expect(result.data).toHaveLength(1);
-      expect(result.data[0].ensurePhone).toBe(true);
-    });
-
-    it('should get phone required configs with pagination', async () => {
-      const mockResponse: PaginatedResultType<AppointmentFieldConfig> = {
-        data: [],
-        meta: {
-          page: 1,
-          pageSize: 15,
-          totalCount: 30,
-          totalPages: 2,
-          hasNextPage: true,
-          hasPreviousPage: false,
-        },
-      };
-
-      nock(BASE_URL)
-        .get('/appointment-field-configs/with-phone-required')
-        .query({ ensurePhone: 'true', page: '1', pageSize: '15' })
-        .matchHeader('X-Wiil-Api-Key', API_KEY)
-        .reply(200, {
-          success: true,
-          data: mockResponse,
-          metadata: { timestamp: Date.now(), version: 'v1' },
-        });
-
-      const result = await client.appointmentFieldConfigs.getWithPhoneRequired({
-        page: 1,
-        pageSize: 15,
-      });
-
-      expect(result.meta.totalPages).toBe(2);
-    });
-  });
-
-  describe('getWithReuseEnabled', () => {
-    it('should retrieve configs with reuse details enabled', async () => {
-      const mockConfigs: AppointmentFieldConfig[] = [
-        {
-          id: 'afc_1',
-          fields: [{ fieldKey: 'allergies', fieldType: 'text', label: 'Allergies' }],
-          groups: [],
-          reuseDetails: true,
-          ensureEmail: false,
-          ensurePhone: false,
-          createdAt: Date.now(),
-          updatedAt: Date.now(),
-        },
-        {
-          id: 'afc_2',
-          fields: [],
-          groups: [],
-          reuseDetails: true,
-          ensureEmail: true,
-          ensurePhone: true,
-          createdAt: Date.now(),
-          updatedAt: Date.now(),
-        },
-      ];
-
-      const mockResponse: PaginatedResultType<AppointmentFieldConfig> = {
-        data: mockConfigs,
-        meta: {
-          page: 1,
-          pageSize: 20,
-          totalCount: 2,
-          totalPages: 1,
-          hasNextPage: false,
-          hasPreviousPage: false,
-        },
-      };
-
-      nock(BASE_URL)
-        .get('/appointment-field-configs/with-reuse-enabled')
-        .query({ reuseDetails: 'true' })
-        .matchHeader('X-Wiil-Api-Key', API_KEY)
-        .reply(200, {
-          success: true,
-          data: mockResponse,
-          metadata: { timestamp: Date.now(), version: 'v1' },
-        });
-
-      const result = await client.appointmentFieldConfigs.getWithReuseEnabled();
-
-      expect(result.data).toHaveLength(2);
-      expect(result.data.every(c => c.reuseDetails === true)).toBe(true);
-    });
-
-    it('should get reuse enabled configs with pagination', async () => {
-      const mockResponse: PaginatedResultType<AppointmentFieldConfig> = {
-        data: [],
-        meta: {
-          page: 3,
-          pageSize: 20,
-          totalCount: 60,
-          totalPages: 3,
-          hasNextPage: false,
-          hasPreviousPage: true,
-        },
-      };
-
-      nock(BASE_URL)
-        .get('/appointment-field-configs/with-reuse-enabled')
-        .query({ reuseDetails: 'true', page: '3', pageSize: '20' })
-        .matchHeader('X-Wiil-Api-Key', API_KEY)
-        .reply(200, {
-          success: true,
-          data: mockResponse,
-          metadata: { timestamp: Date.now(), version: 'v1' },
-        });
-
-      const result = await client.appointmentFieldConfigs.getWithReuseEnabled({
-        page: 3,
-        pageSize: 20,
-      });
-
-      expect(result.meta.page).toBe(3);
-      expect(result.meta.hasPreviousPage).toBe(true);
-      expect(result.meta.hasNextPage).toBe(false);
-    });
-  });
-
   describe('update', () => {
     it('should update field config fields', async () => {
       const input = {
         id: 'afc_123',
         fields: [
-          { fieldKey: 'allergies', fieldType: 'text', label: 'Known Allergies', required: true },
+          { fieldKey: 'allergies', fieldType: 'text', label: 'Known Allergies', validation: { required: true } },
         ],
       };
 
-      const mockResponse: AppointmentFieldConfig = {
-        id: 'afc_123',
-        fields: [
-          { fieldKey: 'allergies', fieldType: 'text', label: 'Known Allergies', required: true },
-        ],
-        groups: [],
+      const mockResponse = buildConfig({
+        fields: input.fields,
         reuseDetails: true,
         ensureEmail: true,
-        ensurePhone: false,
-        createdAt: Date.now(),
-        updatedAt: Date.now(),
-      };
+      });
 
       nock(BASE_URL)
-        .patch('/appointment-field-configs', input)
+        .patch('/appointment-field-configs/afc_123', input)
         .matchHeader('X-Wiil-Api-Key', API_KEY)
         .reply(200, {
           success: true,
@@ -534,7 +290,7 @@ describe('AppointmentFieldConfigsResource', () => {
       const result = await client.appointmentFieldConfigs.update(input);
 
       expect(result.fields[0].label).toBe('Known Allergies');
-      expect(result.fields[0].required).toBe(true);
+      expect(result.fields[0].validation?.required).toBe(true);
     });
 
     it('should update ensure settings', async () => {
@@ -544,19 +300,10 @@ describe('AppointmentFieldConfigsResource', () => {
         ensurePhone: true,
       };
 
-      const mockResponse: AppointmentFieldConfig = {
-        id: 'afc_456',
-        fields: [],
-        groups: [],
-        reuseDetails: false,
-        ensureEmail: false,
-        ensurePhone: true,
-        createdAt: Date.now(),
-        updatedAt: Date.now(),
-      };
+      const mockResponse = buildConfig({ id: 'afc_456', ensurePhone: true });
 
       nock(BASE_URL)
-        .patch('/appointment-field-configs', input)
+        .patch('/appointment-field-configs/afc_456', input)
         .matchHeader('X-Wiil-Api-Key', API_KEY)
         .reply(200, {
           success: true,
@@ -576,19 +323,14 @@ describe('AppointmentFieldConfigsResource', () => {
         reuseDetails: true,
       };
 
-      const mockResponse: AppointmentFieldConfig = {
+      const mockResponse = buildConfig({
         id: 'afc_789',
         fields: [{ fieldKey: 'notes', fieldType: 'text', label: 'Notes' }],
-        groups: [],
         reuseDetails: true,
-        ensureEmail: false,
-        ensurePhone: false,
-        createdAt: Date.now(),
-        updatedAt: Date.now(),
-      };
+      });
 
       nock(BASE_URL)
-        .patch('/appointment-field-configs', input)
+        .patch('/appointment-field-configs/afc_789', input)
         .matchHeader('X-Wiil-Api-Key', API_KEY)
         .reply(200, {
           success: true,
@@ -610,22 +352,10 @@ describe('AppointmentFieldConfigsResource', () => {
         ],
       };
 
-      const mockResponse: AppointmentFieldConfig = {
-        id: 'afc_999',
-        fields: [],
-        groups: [
-          { groupKey: 'contact', label: 'Contact Information' },
-          { groupKey: 'medical', label: 'Medical Details' },
-        ],
-        reuseDetails: false,
-        ensureEmail: false,
-        ensurePhone: false,
-        createdAt: Date.now(),
-        updatedAt: Date.now(),
-      };
+      const mockResponse = buildConfig({ id: 'afc_999', groups: input.groups });
 
       nock(BASE_URL)
-        .patch('/appointment-field-configs', input)
+        .patch('/appointment-field-configs/afc_999', input)
         .matchHeader('X-Wiil-Api-Key', API_KEY)
         .reply(200, {
           success: true,
@@ -672,31 +402,11 @@ describe('AppointmentFieldConfigsResource', () => {
 
   describe('list', () => {
     it('should list appointment field configs with pagination', async () => {
-      const mockConfigs: AppointmentFieldConfig[] = [
-        {
-          id: 'afc_1',
-          fields: [{ fieldKey: 'allergies', fieldType: 'text', label: 'Allergies' }],
-          groups: [],
-          reuseDetails: true,
-          ensureEmail: true,
-          ensurePhone: false,
-          createdAt: Date.now(),
-          updatedAt: Date.now(),
-        },
-        {
-          id: 'afc_2',
-          fields: [],
-          groups: [],
-          reuseDetails: false,
-          ensureEmail: false,
-          ensurePhone: true,
-          createdAt: Date.now(),
-          updatedAt: Date.now(),
-        },
-      ];
-
-      const mockResponse: PaginatedResultType<AppointmentFieldConfig> = {
-        data: mockConfigs,
+      const mockResponse = {
+        data: [
+          buildConfig({ id: 'afc_1', reuseDetails: true }),
+          buildConfig({ id: 'afc_2', ensureEmail: true }),
+        ],
         meta: {
           page: 1,
           pageSize: 20,
@@ -723,14 +433,14 @@ describe('AppointmentFieldConfigsResource', () => {
     });
 
     it('should list configs with custom pagination parameters', async () => {
-      const mockResponse: PaginatedResultType<AppointmentFieldConfig> = {
+      const mockResponse = {
         data: [],
         meta: {
           page: 2,
           pageSize: 15,
-          totalCount: 45,
-          totalPages: 3,
-          hasNextPage: true,
+          totalCount: 30,
+          totalPages: 2,
+          hasNextPage: false,
           hasPreviousPage: true,
         },
       };
@@ -752,7 +462,6 @@ describe('AppointmentFieldConfigsResource', () => {
 
       expect(result.meta.page).toBe(2);
       expect(result.meta.pageSize).toBe(15);
-      expect(result.meta.totalPages).toBe(3);
     });
   });
 });

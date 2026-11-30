@@ -5,11 +5,12 @@
 
 import {
   DynamicPhoneAgentSetup,
+  DynamicPhoneAgentSchema,
   UpdateDynamicPhoneAgent,
+  UpdateDynamicPhoneAgentSchema,
   DynamicPhoneAgentSetupResult,
   DynamicAgentProcessingState,
-  DynamicSTTModelConfiguration,
-  DynamicTTSModelConfiguration,
+  DynamicModelConfiguration,
 } from 'wiil-core-js';
 import { HttpClient } from '../../client/HttpClient';
 import { WiilValidationError } from '../../errors/WiilError';
@@ -69,6 +70,7 @@ export interface PhoneAgentCreateOptions {
  * const result = await client.dynamicPhoneAgent.create({
  *   assistantName: 'Alex',
  *   language: 'en-US',
+ *   isCustomVoice: false,
  *   capabilities: [BusinessSupportServices.APPOINTMENT_MANAGEMENT],
  *   role_template_identifier: AgentRoleTemplateIdentifier.SALES_REPRESENTATIVE,
  *   phoneConfigurationId: 'phone_config_123'
@@ -101,7 +103,8 @@ export class DynamicPhoneAgentResource {
    *
    * @param data - Phone agent configuration data
    * @param options - Creation options for polling and logging behavior
-   * @returns Promise resolving to the setup result including provisioned phone number
+   * @returns Promise resolving to the setup result; `phoneNumber` is present once setup
+   * completes and absent while it is pending
    *
    * @throws {@link WiilValidationError} - When input validation fails
    * @throws {@link WiilAPIError} - When the API returns an error
@@ -116,17 +119,21 @@ export class DynamicPhoneAgentResource {
    * const result = await client.dynamicPhoneAgent.create({
    *   assistantName: 'Sarah',
    *   language: 'en-US',
+   *   isCustomVoice: false,
    *   capabilities: [BusinessSupportServices.APPOINTMENT_MANAGEMENT],
    *   role_template_identifier: AgentRoleTemplateIdentifier.CUSTOMER_SUPPORT_GENERAL,
    *   phoneConfigurationId: 'phone_config_123',
    *   sttConfiguration: {
    *     providerType: SupportedProprietor.DEEPGRAM,
-   *     providerModelId: 'nova-2'
+   *     providerModelId: 'nova-2',
+   *     languageId: 'en'
    *   },
    *   ttsConfiguration: {
    *     providerType: SupportedProprietor.ELEVENLABS,
    *     providerModelId: 'eleven_turbo_v2',
-   *     voiceId: 'voice_123'
+   *     languageId: 'en',
+   *     voiceId: 'voice_123',
+   *     isCustomVoice: false
    *   }
    * });
    * console.log('Provisioned phone number:', result.phoneNumber);
@@ -164,7 +171,8 @@ export class DynamicPhoneAgentResource {
     // Create the agent
     const initialResult = await this.http.post<DynamicPhoneAgentSetup, DynamicPhoneAgentSetupResult>(
       this.resource_path,
-      data
+      data,
+      DynamicPhoneAgentSchema
     );
 
     // If not polling, return immediately
@@ -252,7 +260,8 @@ export class DynamicPhoneAgentResource {
 
     return this.http.patch<UpdateDynamicPhoneAgent, DynamicPhoneAgentSetupResult>(
       this.resource_path,
-      data
+      data,
+      UpdateDynamicPhoneAgentSchema
     );
   }
 
@@ -362,8 +371,8 @@ export class DynamicPhoneAgentResource {
    * @private
    */
   private async validateModelConfigurations(
-    sttConfig?: DynamicSTTModelConfiguration | null,
-    ttsConfig?: DynamicTTSModelConfiguration | null
+    sttConfig?: DynamicModelConfiguration | null,
+    ttsConfig?: DynamicModelConfiguration | null
   ): Promise<void> {
     const validationPromises: Promise<void>[] = [];
 

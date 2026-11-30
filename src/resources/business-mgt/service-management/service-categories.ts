@@ -32,7 +32,6 @@ const BATCH_LIMIT = 50;
  *
  * // Create a new service category
  * const category = await client.serviceCategories.create({
- *   organizationId: 'org_123',
  *   name: 'Hair Services',
  *   description: 'All haircut and styling services'
  * });
@@ -78,7 +77,6 @@ export class ServiceCategoriesResource {
    * @example
    * ```typescript
    * const category = await client.serviceCategories.create({
-   *   organizationId: 'org_123',
    *   name: 'Spa Treatments',
    *   description: 'Relaxation and wellness services',
    *   displayOrder: 2,
@@ -169,12 +167,25 @@ export class ServiceCategoriesResource {
   }
 
   /**
-   * Toggles the active status of a service category.
+   * Sets the active status of a service category.
+   *
+   * @param id - Service category ID
+   * @param isActive - Whether the category is active
+   * @returns Promise resolving to the updated service category
+   *
+   * @throws {@link WiilAPIError} - When the category is not found or API returns an error
+   * @throws {@link WiilNetworkError} - When network communication fails
+   *
+   * @example
+   * ```typescript
+   * const category = await client.serviceCategories.toggleActive('cat_123', false);
+   * console.log('Active:', category.isActive);
+   * ```
    */
-  public async toggleActive(id: string): Promise<ServiceCategory> {
-    return this.http.post<Record<string, never>, ServiceCategory>(
+  public async toggleActive(id: string, isActive: boolean): Promise<ServiceCategory> {
+    return this.http.post<{ isActive: boolean }, ServiceCategory>(
       `${this.resource_path}/${id}/toggle-active`,
-      {}
+      { isActive }
     );
   }
 
@@ -222,8 +233,8 @@ export class ServiceCategoriesResource {
    * @example
    * ```typescript
    * const categories = await client.serviceCategories.createBatch([
-   *   { organizationId: 'org_123', name: 'Hair Services' },
-   *   { organizationId: 'org_123', name: 'Spa Treatments' }
+   *   { name: 'Hair Services', isActive: true },
+   *   { name: 'Spa Treatments', isActive: true }
    * ]);
    * console.log(`Created ${categories.data.length} categories`);
    * ```

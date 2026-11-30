@@ -9,6 +9,8 @@ This directory contains comprehensive examples and guides for building AI-powere
   - [Dynamic Agent Setup (Recommended)](#dynamic-agent-setup-recommended)
   - [Fundamental Configuration Setup (Traditional)](#fundamental-configuration-setup-traditional)
 - [Core Guides](#core-guides)
+  - [Channels](#channels)
+  - [Service Management](#service-management)
 - [Outbound Communications](#outbound-communications)
 - [Business Service Guides](#business-service-guides)
 - [Configuration Flow](#configuration-flow)
@@ -69,13 +71,22 @@ This is the **recommended starting point** for most users. It covers:
 - **Business Capabilities** - Enable appointment booking, orders, reservations
 
 ```typescript
-// Deploy a phone agent in a single call
+import { WiilClient } from 'wiil-js';
+import { BusinessSupportServices } from 'wiil-core-js';
+
+const client = new WiilClient({ apiKey: process.env.WIIL_API_KEY! });
+
+// Deploy a phone agent in a single call (waits until setup completes)
 const result = await client.dynamicPhoneAgent.create({
   assistantName: 'Sarah',
+  language: 'en',
+  isCustomVoice: false,
   capabilities: [BusinessSupportServices.APPOINTMENT_MANAGEMENT],
 });
-console.log('Phone number:', result.phoneNumber);
+console.log('Phone number:', result.phoneNumber ?? 'pending');
 ```
+
+Setup progress can also be checked later with `client.dynamicAgentStatus.get(id)` or `client.dynamicAgentStatus.poll(id)`.
 
 [📖 Read the Dynamic Setup Guide](./dynamic-agent-setup-guide.md)
 
@@ -117,10 +128,26 @@ Guides for setting up different communication channels:
 
 - **[README.md](./channels/README.md)** - Channel overview and concepts
 - **[Understanding Channels](./channels/understanding-channels.md)** - Channel types and architecture
+- **[Phone Number Purchase](./channels/phone-purchase.md)** - Searching for and buying phone numbers
 - **[Web Channels](./channels/web-channels.md)** - Web chat widget integration
 - **[Voice Channels](./channels/voice-channels.md)** - Phone call integration
 - **[SMS Channels](./channels/sms-channels.md)** - Text messaging integration
 - **[Troubleshooting](./channels/troubleshooting.md)** - Common channel issues
+
+### Service Management
+
+**Directory**: [service-mgt/](./service-mgt/)
+
+Reference guides for each configuration resource:
+
+- **[Instruction Configurations](./service-mgt/instruction-configs-guide.md)** - Agent role, instructions and guardrails (`client.instructionConfigs`)
+- **[Support Models](./service-mgt/support-models-guide.md)** - AI model registry and defaults (`client.supportModels`)
+- **[Agent Configurations](./service-mgt/agent-configs-guide.md)** - Linking a model to instructions (`client.agentConfigs`)
+- **[Knowledge Sources](./service-mgt/knowledge-sources-guide.md)** - Text and website knowledge for agents (`client.knowledgeSources`)
+- **[Deployment Channels](./service-mgt/deployment-channels-guide.md)** - Web, call, SMS, social messaging and email channels (`client.deploymentChannels`)
+- **[Deployment Configurations](./service-mgt/deployment-configs-guide.md)** - Direct and chained deployments (`client.deploymentConfigs`)
+- **[Provisioning Configurations](./service-mgt/provisioning-configs-guide.md)** - STT → Agent → TTS chains (`client.provisioningConfigs`)
+- **[Telephony Provider](./service-mgt/telephony-provider-guide.md)** - Number search, pricing and purchase (`client.telephonyProvider`)
 
 ---
 
@@ -142,11 +169,15 @@ Full documentation for production notification systems:
 - Status tracking, best practices, troubleshooting
 
 ```typescript
+import { ScheduleType } from 'wiil-core-js';
+
 // One SDK, three channels
-await client.outboundEmails.create({ to: [...], templateId, templateVariables });
-await client.outboundSms.create({ to, templateId, templateVariables });
-await client.outboundCalls.create({ to, agentConfigurationId });
+await client.outboundEmails.create({ to: [{ email }], subject, bodyHtml, templateId, variables });
+await client.outboundSms.create({ to, body, templateId, variables });
+await client.outboundCalls.create({ to, agentConfigurationId, scheduleType: ScheduleType.IMMEDIATE });
 ```
+
+Each resource also offers `createBatch` (up to 50 requests per call). For messaging and OTT connection settings outside `WiilClient`, the SDK also exports `WiilService` (`service.messaging.requestCall` / `sendSms` / `sendEmail`, and `service.ott`).
 
 [📖 Read the Full Guide](./outbound-communications-guide.md)
 
@@ -210,6 +241,9 @@ Retail product and order management:
 Resource reservation management:
 
 - Reservation resources (tables, rooms, rentals)
+- Room rate plans, resource bindings, and date-specific rate/inventory calendars
+- Room reservation groups and member replacement
+- Named room occupants and customer occupancy history
 - Customer reservations and bookings
 - Capacity management
 - Calendar sync
@@ -232,7 +266,7 @@ Real estate property and inquiry management:
 
 Understanding how configurations relate to each other:
 
-```
+```text
 Organization
     │
     └─→ Project (e.g., "Customer Support")
@@ -247,7 +281,7 @@ Organization
            │   └─→ Links: Model + Instructions
            │
            ├─→ Deployment Channel
-           │   └─→ Defines: Channel type (WEB, CALLS, SMS)
+           │   └─→ Defines: Channel type (web, calls, sms, social-messaging, email, mobile-app)
            │
            └─→ Deployment Configuration
                └─→ Links: Agent + Instructions + Channel → Live Agent
@@ -338,18 +372,24 @@ try {
 Choose the right model for your use case:
 
 ```typescript
+import { SupportedProprietor } from 'wiil-core-js';
+
 // For conversational AI (text, voice, vision)
 const defaultModel = await client.supportModels.getDefaultMultiMode();
+if (!defaultModel) throw new Error('No default multi-mode model available');
 
 // For specific providers
 const geminiModel = await client.supportModels.getByProprietorAndProviderModelId(
-  'Google',
+  SupportedProprietor.GOOGLE,
   'gemini-2.0-flash-exp'
 );
 
 // For voice applications
 const ttsModel = await client.supportModels.getDefaultTTS();
 const sttModel = await client.supportModels.getDefaultSTT();
+
+// All lookups above return WiilSupportModel | null; list() is paginated
+const { data: allModels } = await client.supportModels.list();
 ```
 
 ### 4. Channel Configuration
@@ -357,15 +397,18 @@ const sttModel = await client.supportModels.getDefaultSTT();
 **Web Chat:**
 
 ```typescript
+import { DeploymentType, OttCommunicationType } from 'wiil-core-js';
+
 const webChannel = await client.deploymentChannels.create({
   channelName: 'Website Live Chat',
-  deploymentType: 'WEB',
-  channelIdentifier: 'web-chat-01',
+  deploymentType: DeploymentType.WEB,
+  channelIdentifier: 'https://example.com',  // website URL where the widget runs
   recordingEnabled: true,
   configuration: {
-    communicationType: 'TEXT',  // TEXT, VOICE, or UNIFIED
+    communicationType: OttCommunicationType.TEXT,  // TEXT, VOICE, or UNIFIED (default)
     widgetConfiguration: {
-      position: 'right'  // left or right
+      position: 'right',  // left or right
+      theme: 'light'      // light, dark, or custom (custom applies customTheme)
     }
   }
 });
@@ -376,14 +419,17 @@ const webChannel = await client.deploymentChannels.create({
 ```typescript
 const voiceChannel = await client.deploymentChannels.create({
   channelName: 'Support Hotline',
-  deploymentType: 'CALLS',
+  deploymentType: DeploymentType.CALLS,
   channelIdentifier: '+15551234567',
   recordingEnabled: true,
   configuration: {
-    communicationType: 'VOICE'
+    phoneConfigurationId: 'phone_config_123',  // from a purchased number
+    hasForwardingEnabled: false
   }
 });
 ```
+
+Other channel types: `DeploymentType.SMS` (same configuration as calls), `DeploymentType.SOCIAL_MESSAGING` (e.g. WhatsApp, Telegram), `DeploymentType.EMAIL` and `DeploymentType.MOBILE`. See the [Deployment Channels Guide](./service-mgt/deployment-channels-guide.md).
 
 ### 5. Business Services Integration
 
@@ -391,7 +437,7 @@ When building transactional agents, configure business services:
 
 ```typescript
 // Service appointments
-const service = await client.services.create({
+const service = await client.businessServices.create({
   name: 'Hair Styling',
   description: 'Professional hair styling service',
   duration: 60,
@@ -399,24 +445,27 @@ const service = await client.services.create({
 });
 
 // Menu items (requires variants)
-const menuItem = await client.menuItems.create({
+const menuItem = await client.menus.createItem({
   name: 'Cheeseburger',
   categoryId: 'category_main',
   variants: [{ name: 'Regular', price: 12.99, isDefault: true, isActive: true, isAvailable: true }],
 });
 
-// Products (requires variants)
+// Products (requires a base price and at least one variant)
 const product = await client.products.create({
   name: 'Wireless Mouse',
   categoryId: 'category_electronics',
+  price: 29.99,  // variants without their own price inherit it
   isAlcoholic: false,
-  variants: [{ axisValues: {}, price: 29.99, isDefault: true, isActive: true }],
+  variants: [{ axisValues: {}, isDefault: true, isActive: true }],
 });
 
-// Table reservations
-const table = await client.floorPlans.create({
+// Table reservations: a floor plan (add sections and tables with floorPlans.createDefinition)
+const floorPlan = await client.floorPlans.create({
   name: 'Main Dining',
-  tables: [{ name: 'Table 5', capacity: 4 }],
+  description: 'Main dining room',
+  canvasDimensions: { width: 1200, height: 800 },
+  capacity: 40,
 });
 ```
 
@@ -465,6 +514,12 @@ After deployment, monitor your agent's performance in the WIIL Console:
 
 ```tsx
 import { useEffect } from 'react';
+
+declare global {
+  interface Window {
+    WiilWidget: { init: () => void };
+  }
+}
 
 function App() {
   useEffect(() => {
@@ -521,7 +576,7 @@ Widget script loaded but no UI visible
 **Solution**:
 
 - Check `data-config-id` matches your deployment
-- Verify deployment status is ACTIVE in console
+- Verify the deployment's `deploymentStatus` is `active` in console
 - Check browser console for errors
 
 For channel-specific issues, see [Channel Troubleshooting Guide](./channels/troubleshooting.md).

@@ -5,7 +5,13 @@
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import nock from 'nock';
 import { WiilClient } from '../../../client/WiilClient';
-import { MenuSet, PaginatedResultType } from 'wiil-core-js';
+import {
+  MenuSet,
+  CreateMenuSet,
+  PaginatedResultType,
+  MenuSetTargetingMode,
+  MenuSetPricingMode,
+} from 'wiil-core-js';
 import { WiilAPIError } from '../../../errors/WiilError';
 
 const BASE_URL = 'https://api.wiil.io/v1';
@@ -31,8 +37,10 @@ describe('MenuSetsResource', () => {
         name: 'Lunch Menu',
         description: 'Available Monday to Friday, 11am-3pm',
         code: 'LUNCH',
+        targetingMode: MenuSetTargetingMode.EXPLICIT,
+        pricingMode: MenuSetPricingMode.SUM_OF_ITEMS,
+        items: [{ menuItemId: 'item_1', menuItemVariantId: 'variant_1', quantity: 1, isRequired: true }],
         isActive: true,
-        effectiveFrom: Date.now(),
       };
 
       const mockResponse: MenuSet = {
@@ -40,8 +48,10 @@ describe('MenuSetsResource', () => {
         name: 'Lunch Menu',
         description: 'Available Monday to Friday, 11am-3pm',
         code: 'LUNCH',
+        targetingMode: MenuSetTargetingMode.EXPLICIT,
+        pricingMode: MenuSetPricingMode.SUM_OF_ITEMS,
+        items: [{ menuItemId: 'item_1', menuItemVariantId: 'variant_1', quantity: 1, isRequired: true }],
         isActive: true,
-        effectiveFrom: Date.now(),
         createdAt: Date.now(),
         updatedAt: Date.now(),
       };
@@ -63,25 +73,36 @@ describe('MenuSetsResource', () => {
       expect(result.isActive).toBe(true);
     });
 
-    it('should create an inactive menu set with effective dates', async () => {
-      const effectiveFrom = Date.now() + 86400000; // Tomorrow
-      const effectiveTo = Date.now() + 604800000; // Next week
-
-      const input = {
+    it('should create an inactive selector-targeted menu set with fixed pricing', async () => {
+      const input: CreateMenuSet = {
         name: 'Holiday Special',
         code: 'HOLIDAY',
+        targetingMode: MenuSetTargetingMode.SELECTOR,
+        pricingMode: MenuSetPricingMode.FIXED,
+        fixedPrice: 24.99,
+        selector: {
+          menuItemIdsAny: ['item_turkey', 'item_ham'],
+          menuItemIdsAll: [],
+          allMenuItems: false,
+          quantityExact: 2,
+        },
         isActive: false,
-        effectiveFrom,
-        effectiveTo,
       };
 
       const mockResponse: MenuSet = {
         id: 'set_456',
         name: 'Holiday Special',
         code: 'HOLIDAY',
+        targetingMode: MenuSetTargetingMode.SELECTOR,
+        pricingMode: MenuSetPricingMode.FIXED,
+        fixedPrice: 24.99,
+        selector: {
+          menuItemIdsAny: ['item_turkey', 'item_ham'],
+          menuItemIdsAll: [],
+          allMenuItems: false,
+          quantityExact: 2,
+        },
         isActive: false,
-        effectiveFrom,
-        effectiveTo,
         createdAt: Date.now(),
         updatedAt: Date.now(),
       };
@@ -99,8 +120,8 @@ describe('MenuSetsResource', () => {
 
       expect(result.id).toBe('set_456');
       expect(result.isActive).toBe(false);
-      expect(result.effectiveFrom).toBe(effectiveFrom);
-      expect(result.effectiveTo).toBe(effectiveTo);
+      expect(result.pricingMode).toBe(MenuSetPricingMode.FIXED);
+      expect(result.selector?.menuItemIdsAny).toEqual(['item_turkey', 'item_ham']);
     });
   });
 
@@ -110,6 +131,9 @@ describe('MenuSetsResource', () => {
         id: 'set_123',
         name: 'Dinner Menu',
         code: 'DINNER',
+        targetingMode: MenuSetTargetingMode.EXPLICIT,
+        pricingMode: MenuSetPricingMode.SUM_OF_ITEMS,
+        items: [{ menuItemId: 'item_1', menuItemVariantId: 'variant_1', quantity: 1, isRequired: true }],
         isActive: true,
         createdAt: Date.now(),
         updatedAt: Date.now(),
@@ -152,6 +176,9 @@ describe('MenuSetsResource', () => {
         id: 'set_123',
         name: 'Breakfast Menu',
         code: 'BREAKFAST',
+        targetingMode: MenuSetTargetingMode.EXPLICIT,
+        pricingMode: MenuSetPricingMode.SUM_OF_ITEMS,
+        items: [{ menuItemId: 'item_1', menuItemVariantId: 'variant_1', quantity: 1, isRequired: true }],
         isActive: true,
         createdAt: Date.now(),
         updatedAt: Date.now(),
@@ -194,6 +221,9 @@ describe('MenuSetsResource', () => {
           id: 'set_1',
           name: 'All Day Menu',
           code: 'ALLDAY',
+          targetingMode: MenuSetTargetingMode.EXPLICIT,
+          pricingMode: MenuSetPricingMode.SUM_OF_ITEMS,
+          items: [{ menuItemId: 'item_1', menuItemVariantId: 'variant_1', quantity: 1, isRequired: true }],
           isActive: true,
           createdAt: Date.now(),
           updatedAt: Date.now(),
@@ -202,9 +232,10 @@ describe('MenuSetsResource', () => {
           id: 'set_2',
           name: 'Happy Hour',
           code: 'HAPPYHOUR',
+          targetingMode: MenuSetTargetingMode.EXPLICIT,
+          pricingMode: MenuSetPricingMode.SUM_OF_ITEMS,
+          items: [{ menuItemId: 'item_1', menuItemVariantId: 'variant_1', quantity: 1, isRequired: true }],
           isActive: true,
-          effectiveFrom: Date.now() - 3600000,
-          effectiveTo: Date.now() + 3600000,
           createdAt: Date.now(),
           updatedAt: Date.now(),
         },
@@ -281,6 +312,9 @@ describe('MenuSetsResource', () => {
         name: 'Premium Lunch Menu',
         description: 'Updated premium lunch offerings',
         code: 'LUNCH',
+        targetingMode: MenuSetTargetingMode.EXPLICIT,
+        pricingMode: MenuSetPricingMode.SUM_OF_ITEMS,
+        items: [{ menuItemId: 'item_1', menuItemVariantId: 'variant_1', quantity: 1, isRequired: true }],
         isActive: true,
         createdAt: Date.now(),
         updatedAt: Date.now(),
@@ -311,6 +345,9 @@ describe('MenuSetsResource', () => {
         id: 'set_123',
         name: 'Old Menu',
         code: 'OLD',
+        targetingMode: MenuSetTargetingMode.EXPLICIT,
+        pricingMode: MenuSetPricingMode.SUM_OF_ITEMS,
+        items: [{ menuItemId: 'item_1', menuItemVariantId: 'variant_1', quantity: 1, isRequired: true }],
         isActive: false,
         createdAt: Date.now(),
         updatedAt: Date.now(),
@@ -368,6 +405,9 @@ describe('MenuSetsResource', () => {
           id: 'set_1',
           name: 'Breakfast',
           code: 'BRK',
+          targetingMode: MenuSetTargetingMode.EXPLICIT,
+          pricingMode: MenuSetPricingMode.SUM_OF_ITEMS,
+          items: [{ menuItemId: 'item_1', menuItemVariantId: 'variant_1', quantity: 1, isRequired: true }],
           isActive: true,
           createdAt: Date.now(),
           updatedAt: Date.now(),
@@ -376,6 +416,9 @@ describe('MenuSetsResource', () => {
           id: 'set_2',
           name: 'Lunch',
           code: 'LCH',
+          targetingMode: MenuSetTargetingMode.EXPLICIT,
+          pricingMode: MenuSetPricingMode.SUM_OF_ITEMS,
+          items: [{ menuItemId: 'item_1', menuItemVariantId: 'variant_1', quantity: 1, isRequired: true }],
           isActive: true,
           createdAt: Date.now(),
           updatedAt: Date.now(),
@@ -384,6 +427,9 @@ describe('MenuSetsResource', () => {
           id: 'set_3',
           name: 'Dinner',
           code: 'DNR',
+          targetingMode: MenuSetTargetingMode.EXPLICIT,
+          pricingMode: MenuSetPricingMode.SUM_OF_ITEMS,
+          items: [{ menuItemId: 'item_1', menuItemVariantId: 'variant_1', quantity: 1, isRequired: true }],
           isActive: true,
           createdAt: Date.now(),
           updatedAt: Date.now(),
@@ -457,9 +503,30 @@ describe('MenuSetsResource', () => {
   describe('createBatch', () => {
     it('should create multiple menu sets in batch', async () => {
       const inputData = [
-        { name: 'Morning Menu', code: 'MORN', isActive: true },
-        { name: 'Afternoon Menu', code: 'AFTN', isActive: true },
-        { name: 'Evening Menu', code: 'EVN', isActive: false },
+        {
+          name: 'Morning Menu',
+          code: 'MORN',
+          targetingMode: MenuSetTargetingMode.EXPLICIT,
+          pricingMode: MenuSetPricingMode.SUM_OF_ITEMS,
+          items: [{ menuItemId: 'item_1', menuItemVariantId: 'variant_1', quantity: 1, isRequired: true }],
+          isActive: true,
+        },
+        {
+          name: 'Afternoon Menu',
+          code: 'AFTN',
+          targetingMode: MenuSetTargetingMode.EXPLICIT,
+          pricingMode: MenuSetPricingMode.SUM_OF_ITEMS,
+          items: [{ menuItemId: 'item_1', menuItemVariantId: 'variant_1', quantity: 1, isRequired: true }],
+          isActive: true,
+        },
+        {
+          name: 'Evening Menu',
+          code: 'EVN',
+          targetingMode: MenuSetTargetingMode.EXPLICIT,
+          pricingMode: MenuSetPricingMode.SUM_OF_ITEMS,
+          items: [{ menuItemId: 'item_1', menuItemVariantId: 'variant_1', quantity: 1, isRequired: true }],
+          isActive: false,
+        },
       ];
 
       const mockSets: MenuSet[] = [
@@ -467,6 +534,9 @@ describe('MenuSetsResource', () => {
           id: 'set_1',
           name: 'Morning Menu',
           code: 'MORN',
+          targetingMode: MenuSetTargetingMode.EXPLICIT,
+          pricingMode: MenuSetPricingMode.SUM_OF_ITEMS,
+          items: [{ menuItemId: 'item_1', menuItemVariantId: 'variant_1', quantity: 1, isRequired: true }],
           isActive: true,
           createdAt: Date.now(),
           updatedAt: Date.now(),
@@ -475,6 +545,9 @@ describe('MenuSetsResource', () => {
           id: 'set_2',
           name: 'Afternoon Menu',
           code: 'AFTN',
+          targetingMode: MenuSetTargetingMode.EXPLICIT,
+          pricingMode: MenuSetPricingMode.SUM_OF_ITEMS,
+          items: [{ menuItemId: 'item_1', menuItemVariantId: 'variant_1', quantity: 1, isRequired: true }],
           isActive: true,
           createdAt: Date.now(),
           updatedAt: Date.now(),
@@ -483,6 +556,9 @@ describe('MenuSetsResource', () => {
           id: 'set_3',
           name: 'Evening Menu',
           code: 'EVN',
+          targetingMode: MenuSetTargetingMode.EXPLICIT,
+          pricingMode: MenuSetPricingMode.SUM_OF_ITEMS,
+          items: [{ menuItemId: 'item_1', menuItemVariantId: 'variant_1', quantity: 1, isRequired: true }],
           isActive: false,
           createdAt: Date.now(),
           updatedAt: Date.now(),

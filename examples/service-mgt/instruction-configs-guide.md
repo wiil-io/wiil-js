@@ -5,7 +5,8 @@ This guide covers creating and managing instruction configurations using the WII
 ## Quick Start
 
 ```typescript
-import { WiilClient, BusinessSupportServices } from 'wiil-js';
+import { WiilClient } from 'wiil-js';
+import { BusinessSupportServices } from 'wiil-core-js';
 
 const client = new WiilClient({
   apiKey: 'your-api-key',
@@ -38,13 +39,20 @@ Instruction configurations are the **heart of agent behavior** in the WIIL platf
 
 ### BusinessSupportServices
 
+Import from `wiil-core-js`:
+
 ```typescript
 enum BusinessSupportServices {
-  APPOINTMENT_MANAGEMENT = 'appointment-management',
-  PRODUCT_ORDER_MANAGEMENT = 'product-order-management',
-  MENU_ORDER_MANAGEMENT = 'menu-order-management',
-  RESERVATION_MANAGEMENT = 'reservation-management',
-  PROPERTY_LISTING_MANAGEMENT = 'property-listing-management'
+  APPOINTMENT_MANAGEMENT = 'appointment_management',
+  MENU_ORDER_MANAGEMENT = 'menu_order_management',
+  PRODUCT_ORDER_MANAGEMENT = 'product_order_management',
+  TABLE_RESERVATION_MANAGEMENT = 'table_reservation_management',
+  ROOM_RESERVATION_MANAGEMENT = 'room_reservation_management',
+  RENTAL_RESERVATION_MANAGEMENT = 'rental_reservation_management',
+  RESERVATION_MANAGEMENT = 'reservation_management', // Legacy combined value, still carried by existing organizations
+  PROPERTY_MANAGEMENT = 'property_management',
+  MEMBERSHIP_MANAGEMENT = 'membership_management',
+  NONE = 'none'
 }
 ```
 
@@ -54,16 +62,20 @@ enum BusinessSupportServices {
 |-------|------|----------|-------------|
 | instructionName | string | Yes | System-readable name (e.g., 'customer-support-agent') |
 | role | string | Yes | Role the agent adopts (e.g., 'Customer Support Specialist') |
-| introductionMessage | string | Yes | Initial greeting message |
+| introductionMessage | string | No | Initial greeting message |
 | instructions | string | Yes | Detailed behavioral guidelines and conversation flow |
 | guardrails | string | Yes | Safety constraints and ethical guidelines |
-| supportedServices | BusinessSupportServices[] | No | Platform business services (tools) enabled |
-| knowledgeSourceIds | string[] | No | IDs of linked knowledge sources |
+| supportedServices | BusinessSupportServices[] | No | Platform business services (tools) enabled (default: []) |
+| knowledgeSourceIds | string[] | No | IDs of linked knowledge sources (default: []) |
 | requiredSkills | string[] | No | Skills required (e.g., 'appointment_booking') |
 | validationRules | object | No | Custom validation rules |
-| isTemplate | boolean | No | Whether this is a reusable template (default: false) |
-| isPrimary | boolean | No | Whether this is the primary template (default: false) |
+| serviceId | string | No | ID of the parent service this configuration belongs to |
+| tools | string[] | No | Tool identifiers the agent can use with this instruction set |
+| isTemplate | boolean | No | Whether this is a reusable template (default: false). Set at creation; cannot be updated |
+| isPrimary | boolean | No | Whether this is the primary template (default: false). Set at creation; cannot be updated |
 | metadata | object | No | Custom metadata |
+
+Returned configurations also carry read-only fields: `knowledgeSources` (hydrated records for `knowledgeSourceIds`), `activeDeployments`, and `isSystemManaged`.
 
 ## CRUD Operations
 
@@ -130,13 +142,24 @@ if (deleted) {
 }
 ```
 
+### Attach or Detach Knowledge Sources
+
+```typescript
+const withSources = await client.instructionConfigs.addKnowledgeSources('instr_123', ['ks_789']);
+console.log('Knowledge sources:', withSources.knowledgeSourceIds);
+
+const withoutSource = await client.instructionConfigs.removeKnowledgeSources('instr_123', ['ks_789']);
+console.log('Knowledge sources:', withoutSource.knowledgeSourceIds);
+```
+
 ### Get Supported Templates
 
 ```typescript
+// Paginated result: { data, meta }
 const templates = await client.instructionConfigs.getSupportedTemplates();
 
-console.log('Available templates:', templates.length);
-templates.forEach(template => {
+console.log('Available templates:', templates.meta.totalCount);
+templates.data.forEach(template => {
   console.log(`- ${template.instructionName}: ${template.role}`);
 });
 ```
@@ -146,7 +169,8 @@ templates.forEach(template => {
 Full workflow demonstrating instruction configuration lifecycle:
 
 ```typescript
-import { WiilClient, BusinessSupportServices } from 'wiil-js';
+import { WiilClient } from 'wiil-js';
+import { BusinessSupportServices } from 'wiil-core-js';
 
 const client = new WiilClient({
   apiKey: process.env.WIIL_API_KEY!,
@@ -193,10 +217,13 @@ async function manageInstructionConfigurations() {
 
   // 5. Use instruction with an agent configuration
   const model = await client.supportModels.getDefaultMultiMode();
+  if (!model) {
+    throw new Error('No default multi-mode model available');
+  }
 
   const agent = await client.agentConfigs.create({
     name: 'TechSupportBot',
-    modelId: model!.modelId,
+    modelId: model.modelId,
     instructionConfigurationId: instruction.id,
   });
 
@@ -233,7 +260,8 @@ manageInstructionConfigurations().catch(console.error);
 
 **Error:**
 ```
-WiilValidationError: instructionName is required
+WiilValidationError: Request validation failed
+// error.details lists each missing field, e.g. [{ path: ['instructionName'], message: '...' }]
 ```
 
 **Solution:**
@@ -243,9 +271,9 @@ Ensure all required fields are provided:
 const instruction = await client.instructionConfigs.create({
   instructionName: 'My Instructions',     // Required
   role: 'Assistant',                       // Required
-  introductionMessage: 'Hello!',           // Required
   instructions: 'Be helpful.',             // Required
   guardrails: 'Be safe.',                  // Required
+  introductionMessage: 'Hello!',           // Optional
 });
 ```
 
@@ -260,12 +288,16 @@ WiilAPIError: Instruction configuration not found
 Verify the instruction ID exists before using it:
 
 ```typescript
+import { WiilAPIError } from 'wiil-js';
+
 try {
   const instruction = await client.instructionConfigs.get('instr_123');
   // Use instruction
 } catch (error) {
-  if (error.code === 'NOT_FOUND') {
+  if (error instanceof WiilAPIError && error.statusCode === 404) {
     console.log('Instruction does not exist');
+  } else {
+    throw error;
   }
 }
 ```

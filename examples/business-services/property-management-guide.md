@@ -5,7 +5,8 @@ This guide covers managing real estate property listings and customer inquiries 
 ## Quick Start
 
 ```typescript
-import { WiilClient, PropertyType, PropertySubType, ListingType, ListingStatus } from 'wiil-js';
+import { WiilClient } from 'wiil-js';
+import { PropertyType, PropertySubType, ListingType, ListingStatus } from 'wiil-core-js';
 
 const client = new WiilClient({
   apiKey: 'your-api-key',
@@ -13,7 +14,6 @@ const client = new WiilClient({
 
 // Create a property category
 const category = await client.propertyConfig.createCategory({
-
   name: 'Luxury Homes',
   propertyType: PropertyType.RESIDENTIAL,
   isDefault: false,
@@ -21,7 +21,6 @@ const category = await client.propertyConfig.createCategory({
 
 // Create a property address
 const address = await client.propertyConfig.createAddress({
-
   street: '123 Ocean View Drive',
   city: 'Miami',
   state: 'FL',
@@ -32,7 +31,6 @@ const address = await client.propertyConfig.createAddress({
 
 // Create a property listing
 const property = await client.propertyConfig.create({
-
   categoryId: category.id,
   addressId: address.id,
   title: 'Stunning Oceanfront Villa',
@@ -43,10 +41,13 @@ const property = await client.propertyConfig.create({
   listingStatus: ListingStatus.ACTIVE,
   salePrice: 2500000,
   salePriceCurrency: 'USD',
-  features: {
+  residentialDetails: {
     bedrooms: 5,
     bathrooms: 4.5,
     squareFootage: 4500,
+    hasPool: true,
+  },
+  features: {
     amenities: ['Pool', 'Ocean view', 'Smart home'],
   },
   isActive: true,
@@ -75,7 +76,6 @@ enum PropertyType {
 
 ```typescript
 const category = await client.propertyConfig.createCategory({
-
   name: 'Waterfront Properties',
   description: 'Properties with water access or views',
   propertyType: PropertyType.RESIDENTIAL,
@@ -139,7 +139,6 @@ Property addresses are standalone entities that can be verified and associated w
 
 ```typescript
 const address = await client.propertyConfig.createAddress({
-
   street: '456 Park Avenue',
   unit: 'PH-1',
   city: 'New York',
@@ -284,11 +283,20 @@ enum RentalPeriod {
 }
 ```
 
+### Property Features and Type-Specific Details
+
+`features` holds only the fields shared by every property type: `parkingSpaces`, `amenities` and `utilities`. Bedrooms, bathrooms, square footage, lot size, year built and floors belong in the details object that matches `propertyType`:
+
+| Property type | Details field | Required fields |
+|---------------|---------------|-----------------|
+| `residential` | `residentialDetails` | `bedrooms`, `bathrooms`, `squareFootage` |
+| `commercial` | `commercialDetails` | `squareFootage`, `zoningType` |
+| `land` | `landDetails` | `lotSize`, `zoning` |
+
 ### Create Property for Sale
 
 ```typescript
 const property = await client.propertyConfig.create({
-
   categoryId: 'cat_luxury',
   addressId: 'addr_123',
   title: 'Modern Downtown Condo',
@@ -301,14 +309,16 @@ const property = await client.propertyConfig.create({
   salePriceCurrency: 'USD',
   priceNegotiable: true,
   features: {
+    parkingSpaces: 1,
+    amenities: ['Gym', 'Pool', 'Concierge', 'Rooftop deck'],
+    utilities: ['Electric', 'Gas', 'Water', 'Internet'],
+  },
+  residentialDetails: {
     bedrooms: 2,
     bathrooms: 2,
-    parkingSpaces: 1,
     squareFootage: 1200,
     yearBuilt: 2022,
     floors: 1,
-    amenities: ['Gym', 'Pool', 'Concierge', 'Rooftop deck'],
-    utilities: ['Electric', 'Gas', 'Water', 'Internet'],
   },
   condition: PropertyCondition.NEW,
   furnished: false,
@@ -327,7 +337,6 @@ console.log('Property created:', property.id);
 
 ```typescript
 const rental = await client.propertyConfig.create({
-
   categoryId: 'cat_apartments',
   addressId: 'addr_456',
   title: 'Cozy Studio Apartment',
@@ -340,12 +349,14 @@ const rental = await client.propertyConfig.create({
   rentalPeriod: RentalPeriod.MONTHLY,
   rentalPriceCurrency: 'USD',
   features: {
+    amenities: ['Laundry in building', 'Pet friendly'],
+    utilities: ['Electric', 'Water'],
+  },
+  residentialDetails: {
     bedrooms: 0,
     bathrooms: 1,
     squareFootage: 450,
     yearBuilt: 1920,
-    amenities: ['Laundry in building', 'Pet friendly'],
-    utilities: ['Electric', 'Water'],
   },
   condition: PropertyCondition.GOOD,
   furnished: true,
@@ -360,7 +371,6 @@ console.log('Rental created:', rental.id);
 
 ```typescript
 const commercial = await client.propertyConfig.create({
-
   categoryId: 'cat_commercial',
   addressId: 'addr_789',
   title: 'Prime Retail Space',
@@ -373,10 +383,13 @@ const commercial = await client.propertyConfig.create({
   rentalPrice: 8000,
   rentalPeriod: RentalPeriod.MONTHLY,
   features: {
-    squareFootage: 3000,
     parkingSpaces: 10,
     amenities: ['Street frontage', 'Storage basement'],
     utilities: ['Electric', 'Gas', 'Water', 'HVAC'],
+  },
+  commercialDetails: {
+    squareFootage: 3000,
+    zoningType: 'C-2',
   },
   mlsNumber: 'MLS-2024-12345',
   isActive: true,
@@ -394,6 +407,7 @@ console.log('Title:', property.title);
 console.log('Price:', property.salePrice, property.salePriceCurrency);
 console.log('Status:', property.listingStatus);
 console.log('Features:', property.features);
+console.log('Bedrooms:', property.residentialDetails?.bedrooms);
 ```
 
 ### List Properties
@@ -496,19 +510,16 @@ Create up to 50 property categories in a single request:
 ```typescript
 const categories = await client.propertyConfig.createCategoryBatch([
   {
-  
     name: 'Luxury Homes',
     propertyType: PropertyType.RESIDENTIAL,
     displayOrder: 1,
   },
   {
-  
     name: 'Waterfront Properties',
     propertyType: PropertyType.RESIDENTIAL,
     displayOrder: 2,
   },
   {
-  
     name: 'Commercial Offices',
     propertyType: PropertyType.COMMERCIAL,
     displayOrder: 3,
@@ -525,7 +536,6 @@ Create up to 50 property addresses in a single request:
 ```typescript
 const addresses = await client.propertyConfig.createAddressBatch([
   {
-  
     street: '123 Ocean Drive',
     city: 'Miami',
     state: 'FL',
@@ -533,7 +543,6 @@ const addresses = await client.propertyConfig.createAddressBatch([
     country: 'USA',
   },
   {
-  
     street: '456 Park Avenue',
     city: 'New York',
     state: 'NY',
@@ -541,7 +550,6 @@ const addresses = await client.propertyConfig.createAddressBatch([
     country: 'USA',
   },
   {
-  
     street: '789 Rodeo Drive',
     city: 'Beverly Hills',
     state: 'CA',
@@ -560,7 +568,6 @@ Create up to 50 properties in a single request:
 ```typescript
 const properties = await client.propertyConfig.createBatch([
   {
-  
     categoryId: 'cat_luxury',
     addressId: 'addr_001',
     title: 'Oceanfront Villa',
@@ -568,11 +575,10 @@ const properties = await client.propertyConfig.createBatch([
     propertySubType: PropertySubType.VILLA,
     listingType: ListingType.SALE,
     salePrice: 2500000,
-    features: { bedrooms: 5, bathrooms: 4, squareFootage: 4500 },
+    residentialDetails: { bedrooms: 5, bathrooms: 4, squareFootage: 4500 },
     isActive: true,
   },
   {
-  
     categoryId: 'cat_luxury',
     addressId: 'addr_002',
     title: 'Penthouse Suite',
@@ -580,7 +586,7 @@ const properties = await client.propertyConfig.createBatch([
     propertySubType: PropertySubType.CONDO,
     listingType: ListingType.SALE,
     salePrice: 3200000,
-    features: { bedrooms: 3, bathrooms: 3, squareFootage: 3200 },
+    residentialDetails: { bedrooms: 3, bathrooms: 3, squareFootage: 3200 },
     isActive: true,
   },
 ]);
@@ -599,14 +605,21 @@ properties.data.forEach(prop => {
 | Addresses  | 50                |
 | Properties | 50                |
 
-**Note:** Batch operations validate each item individually. If validation fails for any item, the entire batch request fails with an error indicating the index of the failing item.
+**Note:** The SDK validates each item before sending the batch. If any item fails validation, or the batch has more than 50 items, it throws a `WiilValidationError` and nothing is sent; the message names the index of the failing item.
 
 ```typescript
+import { WiilValidationError } from 'wiil-js';
+import { CreateProperty } from 'wiil-core-js';
+
+const propertyList: CreateProperty[] = [/* ... */];
+
 try {
   const properties = await client.propertyConfig.createBatch(propertyList);
 } catch (error) {
-  // Error message includes the index: "Validation failed for item at index 2"
-  console.error('Batch creation failed:', error.message);
+  if (error instanceof WiilValidationError) {
+    // Message includes the index: "Validation failed for item at index 2"
+    console.error('Batch creation failed:', error.message, error.details);
+  }
 }
 ```
 
@@ -614,7 +627,7 @@ try {
 
 ## Property Inquiries
 
-Property inquiries track customer interest, viewings, and lead management.
+Property inquiries track customer interest, viewings, and lead management. An inquiry links to a customer record through `customerId`; the `customer` object on a returned inquiry is populated by the API and is not accepted on create or update.
 
 ### Inquiry Types
 
@@ -641,19 +654,20 @@ enum PropertyInquiryStatus {
 ### Create Inquiry
 
 ```typescript
-import { PropertyInquiryType, PreferredContactMethod } from 'wiil-js';
+import { PropertyInquiryType, PreferredContactMethod } from 'wiil-core-js';
+
+// Create (or look up) the customer first, then link it by ID
+const customer = await client.customers.create({
+  firstname: 'John',
+  lastname: 'Smith',
+  email: 'john.smith@example.com',
+  phone_number: '+15551234567', // E.164, no dashes or spaces
+  preferred_contact_method: PreferredContactMethod.EMAIL,
+});
 
 const inquiry = await client.propertyInquiries.create({
-
   propertyId: 'prop_456',
-  customer: {
-  
-    firstName: 'John',
-    lastName: 'Smith',
-    email: 'john.smith@example.com',
-    phone: '+1-555-123-4567',
-    preferredContactMethod: PreferredContactMethod.EMAIL,
-  },
+  customerId: customer.id,
   inquiryType: PropertyInquiryType.GENERAL,
   message: 'I am interested in scheduling a viewing for this property.',
   source: 'website',
@@ -672,17 +686,8 @@ console.log('Status:', inquiry.status);
 
 ```typescript
 const offer = await client.propertyInquiries.create({
-
   propertyId: 'prop_789',
   customerId: 'cust_existing',
-  customer: {
-  
-    firstName: 'Jane',
-    lastName: 'Doe',
-    email: 'jane.doe@example.com',
-    phone: '+1-555-987-6543',
-    preferredContactMethod: PreferredContactMethod.PHONE,
-  },
   inquiryType: PropertyInquiryType.OFFER,
   message: 'I would like to make an offer of $720,000 on this property.',
   source: 'agent_referral',
@@ -700,7 +705,8 @@ console.log('Offer inquiry created:', offer.id);
 const inquiry = await client.propertyInquiries.get('inq_123');
 
 console.log('Property:', inquiry.propertyId);
-console.log('Customer:', inquiry.customer.firstName, inquiry.customer.lastName);
+// customer is populated by the API and may be null or absent
+console.log('Customer:', inquiry.customer?.firstname, inquiry.customer?.lastname);
 console.log('Status:', inquiry.status);
 console.log('Type:', inquiry.inquiryType);
 ```
@@ -715,7 +721,7 @@ const result = await client.propertyInquiries.getByProperty('prop_456', {
 
 console.log('Inquiries for property:', result.data.length);
 result.data.forEach(inq => {
-  console.log('-', inq.customer.firstName, inq.customer.lastName, inq.status);
+  console.log('-', inq.customer?.firstname, inq.customer?.lastname, inq.status);
 });
 ```
 
@@ -761,7 +767,7 @@ console.log('Updated, assigned to agent:', updated.assignedAgentId);
 ### Update Inquiry Status
 
 ```typescript
-import { PropertyInquiryStatus } from 'wiil-js';
+import { PropertyInquiryStatus } from 'wiil-core-js';
 
 const updated = await client.propertyInquiries.updateStatus('inq_123', {
   id: 'inq_123',
@@ -840,7 +846,7 @@ for (const slot of slotsResponse.slots) {
 ### Schedule a Viewing from Available Slots
 
 ```typescript
-import { PropertyInquiryType, PropertyInquiryStatus } from 'wiil-js';
+import { PropertyInquiryType, PropertyInquiryStatus } from 'wiil-core-js';
 
 // Get available slots
 const slotsResponse = await client.propertyInquiries.getViewingSlots(
@@ -850,7 +856,7 @@ const slotsResponse = await client.propertyInquiries.getViewingSlots(
 
 if (slotsResponse.slots.length > 0) {
   const selectedSlot = slotsResponse.slots[0];
-  
+
   // Create inquiry with slot's UTC timestamp (use directly, no conversion)
   const inquiry = await client.propertyInquiries.create({
     propertyId: 'prop_123',
@@ -860,14 +866,14 @@ if (slotsResponse.slots.length > 0) {
     scheduledViewingDate: selectedSlot.startTimeUtcSec,
     assignedAgentId: selectedSlot.providerId,
   });
-  
+
   // Update status to scheduled
   await client.propertyInquiries.updateStatus(inquiry.id, {
     id: inquiry.id,
     status: PropertyInquiryStatus.VIEWING_SCHEDULED,
     scheduledViewingDate: selectedSlot.startTimeUtcSec,
   });
-  
+
   // For display only, convert to Date (multiply by 1000)
   const viewingTime = new Date(selectedSlot.startTimeUtcSec * 1000);
   console.log('Viewing scheduled for:', viewingTime.toISOString());
@@ -881,8 +887,8 @@ if (slotsResponse.slots.length > 0) {
 ## Complete Example: Real Estate Agency Workflow
 
 ```typescript
+import { WiilClient } from 'wiil-js';
 import {
-  WiilClient,
   PropertyType,
   PropertySubType,
   ListingType,
@@ -891,7 +897,7 @@ import {
   PropertyInquiryType,
   PropertyInquiryStatus,
   PreferredContactMethod
-} from 'wiil-js';
+} from 'wiil-core-js';
 
 async function realEstateWorkflow() {
   const client = new WiilClient({
@@ -900,7 +906,6 @@ async function realEstateWorkflow() {
 
   // 1. Create property categories
   const luxuryCategory = await client.propertyConfig.createCategory({
-  
     name: 'Luxury Homes',
     description: 'Premium properties over $1M',
     propertyType: PropertyType.RESIDENTIAL,
@@ -912,7 +917,6 @@ async function realEstateWorkflow() {
 
   // 2. Create property address
   const address = await client.propertyConfig.createAddress({
-  
     street: '100 Billionaire Row',
     city: 'Palm Beach',
     state: 'FL',
@@ -934,7 +938,6 @@ async function realEstateWorkflow() {
 
   // 4. Create property listing
   const property = await client.propertyConfig.create({
-  
     categoryId: luxuryCategory.id,
     addressId: address.id,
     title: 'Oceanfront Estate with Private Beach',
@@ -949,15 +952,18 @@ async function realEstateWorkflow() {
     salePrice: 45000000,
     salePriceCurrency: 'USD',
     priceNegotiable: true,
-    features: {
+    residentialDetails: {
       bedrooms: 8,
       bathrooms: 10,
-      parkingSpaces: 6,
       squareFootage: 15000,
       lotSize: 2,
       lotSizeUnit: 'acres',
       yearBuilt: 2020,
       floors: 3,
+      hasPool: true,
+    },
+    features: {
+      parkingSpaces: 6,
       amenities: [
         'Private beach',
         'Infinity pool',
@@ -983,20 +989,21 @@ async function realEstateWorkflow() {
   });
 
   console.log('Property listed:', property.title);
-  console.log('Price: $', property.salePrice.toLocaleString());
+  console.log('Price: $', property.salePrice?.toLocaleString());
 
-  // 5. Receive inquiry from interested buyer
+  // 5. Register the interested buyer as a customer
+  const buyer = await client.customers.create({
+    firstname: 'Richard',
+    lastname: 'Branson',
+    email: 'richard@example.com',
+    phone_number: '+15550000001',
+    preferred_contact_method: PreferredContactMethod.PHONE,
+  });
+
+  // 6. Receive inquiry from the buyer
   const inquiry = await client.propertyInquiries.create({
-  
     propertyId: property.id,
-    customer: {
-    
-      firstName: 'Richard',
-      lastName: 'Branson',
-      email: 'richard@example.com',
-      phone: '+1-555-000-0001',
-      preferredContactMethod: PreferredContactMethod.PHONE,
-    },
+    customerId: buyer.id,
     inquiryType: PropertyInquiryType.GENERAL,
     message: 'Interested in a private showing of this estate.',
     source: 'agent_referral',
@@ -1007,9 +1014,9 @@ async function realEstateWorkflow() {
     budgetMax: 50000000,
   });
 
-  console.log('Inquiry received from:', inquiry.customer.firstName, inquiry.customer.lastName);
+  console.log('Inquiry received from:', buyer.firstname, buyer.lastname);
 
-  // 6. Contact client and schedule viewing using available slots
+  // 7. Contact client and schedule viewing using available slots
   await client.propertyInquiries.updateStatus(inquiry.id, {
     id: inquiry.id,
     status: PropertyInquiryStatus.CONTACTED,
@@ -1034,7 +1041,7 @@ async function realEstateWorkflow() {
 
   console.log('Viewing scheduled for:', new Date(selectedSlot.startTimeUtcSec * 1000));
 
-  // 7. Complete viewing with positive feedback
+  // 8. Complete viewing with positive feedback
   await client.propertyInquiries.updateStatus(inquiry.id, {
     id: inquiry.id,
     status: PropertyInquiryStatus.FOLLOW_UP,
@@ -1046,12 +1053,10 @@ async function realEstateWorkflow() {
 
   console.log('Viewing completed successfully');
 
-  // 8. Client makes an offer
+  // 9. Client makes an offer
   const offerInquiry = await client.propertyInquiries.create({
-  
     propertyId: property.id,
-    customerId: inquiry.customerId,
-    customer: inquiry.customer,
+    customerId: buyer.id,
     inquiryType: PropertyInquiryType.OFFER,
     message: 'Offering $43,000,000 with 30-day close.',
     interestedInBuying: true,
@@ -1059,9 +1064,9 @@ async function realEstateWorkflow() {
     notes: 'Buyer pre-qualified, cash offer',
   });
 
-  console.log('Offer received: $', 43000000.toLocaleString());
+  console.log('Offer received: $', (43000000).toLocaleString());
 
-  // 9. Update property status
+  // 10. Update property status
   await client.propertyConfig.update({
     id: property.id,
     listingStatus: ListingStatus.UNDER_OFFER,
@@ -1069,7 +1074,7 @@ async function realEstateWorkflow() {
 
   console.log('Property marked as under offer');
 
-  // 10. Convert inquiry to transaction
+  // 11. Convert inquiry to transaction
   await client.propertyInquiries.update({
     id: offerInquiry.id,
     convertedToTransaction: true,
@@ -1082,7 +1087,7 @@ async function realEstateWorkflow() {
     status: PropertyInquiryStatus.CONVERTED,
   });
 
-  // 11. Mark property as sold
+  // 12. Mark property as sold
   await client.propertyConfig.update({
     id: property.id,
     listingStatus: ListingStatus.SOLD,
@@ -1091,11 +1096,11 @@ async function realEstateWorkflow() {
 
   console.log('Property sold!');
 
-  // 12. View inquiry history for the property
+  // 13. View inquiry history for the property
   const allInquiries = await client.propertyInquiries.getByProperty(property.id);
   console.log(`Property had ${allInquiries.data.length} inquiries`);
 
-  // 13. Search for similar properties
+  // 14. Search for similar properties
   const similar = await client.propertyConfig.search('oceanfront', {
     page: 1,
     pageSize: 5,
@@ -1121,13 +1126,14 @@ async function realEstateWorkflow() {
 
 ### Property Listings
 - Use descriptive titles that highlight key features
-- Include complete feature information for search filtering
+- Include `features` and the type-specific details (`residentialDetails`, `commercialDetails` or `landDetails`) for search filtering
 - Upload multiple high-quality images
 - Add virtual tour URLs for remote buyers
 - Keep MLS numbers updated for syndication
 - Set appropriate listing status throughout the sales cycle
 
 ### Property Inquiries
+- Create or look up the customer first and link it with `customerId`
 - Assign inquiries to agents promptly
 - Track all customer interactions in notes
 - Use status updates to manage pipeline
@@ -1150,32 +1156,29 @@ Follow this typical lifecycle:
 
 ### Problem: Category not found
 
-**Error:**
-```
-ValidationError: Category ID not found
-```
+**Error:** `getCategory` (and `create` with an unknown `categoryId`) throws a `WiilAPIError` from the API, with `statusCode` 404 when the category does not exist.
 
 **Solution:**
-Verify the category exists before creating a property:
+Look up the category before creating a property and handle the not-found case:
 ```typescript
-const category = await client.propertyConfig.getCategory('cat_123');
-if (category) {
+import { WiilAPIError } from 'wiil-js';
+
+try {
+  const category = await client.propertyConfig.getCategory('cat_123');
   await client.propertyConfig.create({
     categoryId: category.id,
     // ... other fields
   });
+} catch (error) {
+  if (error instanceof WiilAPIError && error.statusCode === 404) {
+    console.error('Category not found:', error.message);
+  }
 }
 ```
 
 ### Problem: Address not verified
 
-**Error:**
-```
-ValidationError: Address must be verified
-```
-
-**Solution:**
-Verify the address before listing:
+The SDK does not check an address's verification status before creating a listing. If your workflow requires verified addresses, or the API rejects a listing because its address is unverified, verify it first:
 ```typescript
 const address = await client.propertyConfig.getAddress('addr_123');
 if (!address.isVerified) {
@@ -1183,58 +1186,47 @@ if (!address.isVerified) {
 }
 ```
 
-### Problem: Invalid property type combination
+### Problem: Property type and sub-type don't match
 
-**Error:**
-```
-ValidationError: PropertySubType does not match PropertyType
-```
-
-**Solution:**
-Ensure subtype matches type:
+The SDK accepts any `PropertySubType` with any `PropertyType`, so a mismatched pair is not caught client-side. Keep the pair consistent, and use the details object that matches the type:
 ```typescript
 // Correct
 propertyType: PropertyType.RESIDENTIAL,
 propertySubType: PropertySubType.HOUSE, // residential subtype
+residentialDetails: { bedrooms: 3, bathrooms: 2, squareFootage: 1800 },
 
 // Incorrect
 propertyType: PropertyType.RESIDENTIAL,
 propertySubType: PropertySubType.WAREHOUSE, // commercial subtype
 ```
 
-### Problem: Missing customer for inquiry
+### Problem: Inquiry rejected for customer fields
 
 **Error:**
-```
-ValidationError: customer is required
-```
+TypeScript reports that `customer` does not exist on the inquiry create input, or `customers.create` throws a `WiilValidationError` whose `details` include "Invalid phone number format".
 
 **Solution:**
-Always include customer details:
+`propertyInquiries.create` takes a `customerId`, not a nested `customer` object; the `customer` on a returned inquiry is populated by the API. Find or create the customer with `client.customers` first. Customer fields use the customer schema names (`firstname`, `lastname`, `phone_number`, `preferred_contact_method`), and `phone_number` must be in E.164 form (`+15551234567`, no dashes or spaces):
 ```typescript
+const existing = await client.customers.getByEmail('john@example.com');
+const customer = existing ?? await client.customers.create({
+  firstname: 'John',
+  lastname: 'Doe',
+  email: 'john@example.com',
+  phone_number: '+15551234567',
+  preferred_contact_method: PreferredContactMethod.EMAIL,
+});
+
 const inquiry = await client.propertyInquiries.create({
   propertyId: 'prop_123',
-  customer: {
-  
-    firstName: 'John',
-    lastName: 'Doe',
-    email: 'john@example.com',
-    phone: '+1-555-123-4567',
-    preferredContactMethod: PreferredContactMethod.EMAIL,
-  },
+  customerId: customer.id,
   inquiryType: PropertyInquiryType.GENERAL,
   // ... other fields
 });
 ```
 
-### Problem: Listing status transition invalid
+### Problem: Listing status transition rejected
 
-**Error:**
-```
-ValidationError: Invalid status transition
-```
-
-**Solution:**
-Follow valid status transitions:
+The SDK accepts any `ListingStatus` on update; it does not enforce an order. If the API rejects a status change, follow the standard lifecycle:
 - DRAFT → ACTIVE → UNDER_OFFER → SOLD/LEASED
 - Any status → WITHDRAWN

@@ -55,9 +55,9 @@ await diagnoseChannel('YOUR_CHANNEL_ID');
 
 ## Phone Purchase Issues
 
-### Purchase Stuck in PENDING
+### Purchase Stuck in `pending`
 
-**Symptoms**: Phone purchase status remains PENDING after 5+ minutes
+**Symptoms**: `telephonyProvider.purchase()` throws "Phone number purchase timed out after 120000ms. Last status: pending", or the purchase status stays `pending`
 
 **Causes**:
 - Payment processing delay
@@ -67,14 +67,14 @@ await diagnoseChannel('YOUR_CHANNEL_ID');
 
 **Solutions**:
 
-1. **Check purchase status**:
+1. **Check purchase status** (with the purchase ID):
 ```typescript
-const purchase = await client.phoneConfigs.getByRequestId('9x8y7z6w5v4u3t2s1r0q');
-console.log(`Status: ${purchase.status}`);
-console.log(`Details: ${purchase.statusDetails}`);
+const purchase = await client.telephonyProvider.getPurchaseStatus('9x8y7z6w5v4u3t2s1r0q');
+console.log(`Status: ${purchase.status}`); // 'pending' | 'completed' | 'failed' | 'cancelled'
+console.log(`Details: ${purchase.statusDetails ?? 'none'}`);
 ```
 
-2. **Wait longer**: Some purchases take up to 10 minutes
+2. **Wait longer**: `purchase()` stops waiting after 2 minutes, but the purchase can still complete. If the timeout left you without a purchase ID, look the number up later with `client.phoneConfigs.getByPhoneNumber('+12125551234')`
 
 3. **Check account credits**:
 ```typescript
@@ -87,15 +87,23 @@ console.log(`Details: ${purchase.statusDetails}`);
 
 ### Purchase Failed
 
-**Symptoms**: Status changes to FAILED
+**Symptoms**: `purchase()` returns (it does not throw) with status `failed` or `cancelled`
 
 **Common Reasons**:
 ```typescript
-const purchase = await client.phoneConfigs.getByRequestId('9x8y7z6w5v4u3t2s1r0q');
+import { PhonePurchaseStatus } from 'wiil-core-js';
+
+const purchase = await client.telephonyProvider.purchase({ phoneNumber: '+12125551234' });
 
 // Check failure reason
-console.log(`Status: ${purchase.status}`);
-console.log(`Reason: ${purchase.statusDetails}`);
+if (purchase.status !== PhonePurchaseStatus.COMPLETED) {
+  console.log(`Status: ${purchase.status}`);
+  console.log(`Reason: ${purchase.statusDetails ?? 'none'}`);
+}
+
+// Later, by ID
+const status = await client.telephonyProvider.getPurchaseStatus(purchase.id);
+console.log(`Status: ${status.status}`);
 ```
 
 **Solutions by Error**:
@@ -103,25 +111,23 @@ console.log(`Reason: ${purchase.statusDetails}`);
 | Error Message | Solution |
 |--------------|----------|
 | "Number not available" | Try different number |
-| "Invalid phone number" | Use E.164 format (+12125551234) |
-| "Provider error" | Try different provider |
+| "Invalid phone number format" | Use E.164 format (+12125551234) |
+| "Provider error" | Try a different number |
 | "Region not supported" | Choose supported region |
 
 ### Wrong Phone Number Format
 
-**Symptoms**: Purchase fails with "Invalid phone number"
+**Symptoms**: Purchase fails with "Invalid phone number format". The SDK's own check is loose (it throws a `WiilValidationError` with this message only for clearly malformed values), so other formats may still be rejected by the API.
 
-**Problem**: Not using E.164 format
+**Problem**: Not using E.164 format. Pass `phoneNumber` exactly as returned by `getPhoneNumbers()`.
 
 **Solution**:
 ```typescript
 // ❌ Wrong formats
-phoneNumber: '2125551234'
-phoneNumber: '(212) 555-1234'
-phoneNumber: '+1 (212) 555-1234'
+const wrongFormats = ['2125551234', '(212) 555-1234', '+1 (212) 555-1234'];
 
 // ✅ Correct format (E.164)
-phoneNumber: '+12125551234'
+await client.telephonyProvider.purchase({ phoneNumber: '+12125551234' });
 ```
 
 ---
@@ -134,10 +140,22 @@ phoneNumber: '+12125551234'
 
 **Diagnostic Steps**:
 
-1. **Verify phone purchase completed**:
+1. **Verify phone purchase completed and check channel usage**:
 ```typescript
+import { PhoneStatus, PhonePurchaseStatus } from 'wiil-core-js';
+
+const purchase = await client.telephonyProvider.getPurchaseStatus('YOUR_PURCHASE_ID');
+console.log(`Purchase: ${purchase.status}`); // Should be 'completed'
+
 const phoneConfig = await client.phoneConfigs.getByPhoneNumber('+12125551234');
-console.log(`Status: ${phoneConfig.status}`); // Should be "ACTIVE"
+// status is PhoneStatus (channel usage), not purchase progress
+const voiceInUse =
+  phoneConfig.status === PhoneStatus.ACTIVE || phoneConfig.status === PhoneStatus.CALL_ACTIVE;
+console.log(`Status: ${phoneConfig.status} (voice in use: ${voiceInUse})`);
+
+if (purchase.status !== PhonePurchaseStatus.COMPLETED) {
+  console.log('✗ Purchase not completed');
+}
 ```
 
 2. **Check voice channel exists**:
@@ -166,21 +184,24 @@ if (!voiceDeployment) {
 
 4. **Test with simple agent**:
 ```typescript
-// Create minimal test deployment
-const testDeployment = await client.deploymentConfigs.create({
-  projectId: 'YOUR_PROJECT_ID',
-  deploymentChannelId: phoneConfig.voiceChannelId,
-  agentConfigurationId: 'SIMPLE_AGENT_ID',
-  instructionConfigurationId: 'SIMPLE_INSTRUCTION_ID',
-  deploymentName: 'Voice Test',
-  isActive: true
-});
+// Create minimal test deployment (voiceChannelId can be null)
+if (phoneConfig.voiceChannelId) {
+  const testDeployment = await client.deploymentConfigs.create({
+    projectId: 'YOUR_PROJECT_ID',
+    deploymentChannelId: phoneConfig.voiceChannelId,
+    agentConfigurationId: 'SIMPLE_AGENT_ID',
+    instructionConfigurationId: 'SIMPLE_INSTRUCTION_ID',
+    deploymentName: 'Voice Test',
+    isActive: true
+  });
+  console.log(`Test deployment: ${testDeployment.id}`);
+}
 
 // Try calling again
 ```
 
 **Common Fixes**:
-- Ensure voice capability enabled during purchase
+- Ensure the number supports voice (`capabilities.voice` in `getPhoneNumbers()` results); capabilities are a property of the number and cannot be chosen at purchase
 - Check account credits balance
 - Review provider status page
 
@@ -191,7 +212,7 @@ const testDeployment = await client.deploymentConfigs.create({
 **Solutions**:
 
 1. **Check network connection**: Test from different network
-2. **Verify provider status**: Check SignalWire/Twilio/Vonage status pages
+2. **Verify provider status**: Check your provider's status page (SignalWire, Twilio, Telnyx, ...)
 3. **Review call logs**: Check WIIL Console for error patterns
 4. **Test different location**: Try from different geographic region
 5. **Contact support**: Report with specific call IDs
@@ -205,22 +226,31 @@ const testDeployment = await client.deploymentConfigs.create({
 1. **Check agent configuration**:
 ```typescript
 const agentConfig = await client.agentConfigs.get('YOUR_AGENT_ID');
-console.log(`Voice ID: ${agentConfig.voiceId}`);
-console.log(`Language: ${agentConfig.language}`);
+console.log(`Model ID: ${agentConfig.modelId}`);
+console.log(`Mode: ${agentConfig.defaultFunctionState}`);
+console.log(`Voice ID: ${agentConfig.requiredModelConfig?.voiceId ?? 'model default'}`);
+console.log(`Instruction config: ${agentConfig.instructionConfigurationId}`);
 ```
 
 2. **Verify instruction configuration**:
 ```typescript
 const instructionConfig = await client.instructionConfigs.get('YOUR_INSTRUCTION_ID');
-console.log(`Instructions exist: ${!!instructionConfig.systemInstructions}`);
+console.log(`Instructions exist: ${!!instructionConfig.instructions}`);
 ```
 
-3. **Test with minimal instructions**:
+3. **Test with minimal instructions** (then point the agent at it via `instructionConfigurationId`):
 ```typescript
 const testInstructions = await client.instructionConfigs.create({
-  instructionName: 'Test Voice',
-  systemInstructions: 'You are a helpful assistant. Say hello when someone calls.',
-  agentConfigurationId: 'YOUR_AGENT_ID'
+  instructionName: 'test-voice',
+  role: 'Test Assistant',
+  instructions: 'You are a helpful assistant. Say hello when someone calls.',
+  guardrails: 'Keep responses short and polite.',
+  introductionMessage: 'Hello! How can I help you today?' // Optional
+});
+
+await client.agentConfigs.update({
+  id: 'YOUR_AGENT_ID',
+  instructionConfigurationId: testInstructions.id
 });
 ```
 
@@ -236,10 +266,18 @@ const testInstructions = await client.instructionConfigs.create({
 
 **Diagnostic Steps**:
 
-1. **Verify phone purchase completed**:
+1. **Verify phone purchase completed and check channel usage**:
 ```typescript
+import { PhoneStatus } from 'wiil-core-js';
+
+const purchase = await client.telephonyProvider.getPurchaseStatus('YOUR_PURCHASE_ID');
+console.log(`Purchase: ${purchase.status}`); // Should be 'completed'
+
 const phoneConfig = await client.phoneConfigs.getByPhoneNumber('+12125551234');
-console.log(`Status: ${phoneConfig.status}`); // Should be "ACTIVE"
+// status is PhoneStatus (channel usage), not purchase progress
+const smsInUse =
+  phoneConfig.status === PhoneStatus.ACTIVE || phoneConfig.status === PhoneStatus.SMS_ACTIVE;
+console.log(`Status: ${phoneConfig.status} (SMS in use: ${smsInUse})`);
 ```
 
 2. **Check SMS channel exists**:
@@ -260,17 +298,16 @@ const smsDeployment = deployments.data.find(
 console.log(`Active: ${smsDeployment?.isActive}`);
 ```
 
-4. **Check SMS capability**:
+4. **Check SMS capability** (a property of the number; it is not a purchase option):
 ```typescript
-// Verify SMS was enabled during purchase
-capabilities: {
-  voice: true,
-  SMS: true  // ← Must be true
-}
+// Before purchasing, pick a number whose capabilities include SMS
+const results = await client.telephonyProvider.getPhoneNumbers({ areaCode: '212' });
+const smsCapable = results.data.filter(n => n.capabilities.SMS); // ← Must be true
+console.log(`${smsCapable.length} SMS-capable numbers`);
 ```
 
 **Common Fixes**:
-- Verify SMS capability enabled
+- Use a number with `capabilities.SMS: true`
 - Check account credits
 - Review carrier filtering (spam detection)
 - Complete 10DLC registration (US numbers)
@@ -301,9 +338,12 @@ capabilities: {
 
 3. **Use Toll-Free Numbers**:
 ```typescript
-// Toll-free numbers have higher deliverability
-numberType: PhoneNumberType.TOLL_FREE
-phoneNumber: '+18005551234'
+// Toll-free numbers have higher deliverability.
+// There is no numberType purchase field: purchase a toll-free number directly.
+await client.telephonyProvider.purchase({
+  phoneNumber: '+18005551234',
+  friendlyName: 'Business SMS Line'
+});
 ```
 
 4. **Follow Best Practices**:
@@ -379,12 +419,18 @@ console.log(`Channel ID: ${deployment.deploymentChannelId}`);
 
 1. **Check communication type**:
 ```typescript
-const channel = await client.deploymentChannels.get('YOUR_CHANNEL_ID');
-console.log(`Communication: ${channel.configuration.communicationType}`);
+import { DeploymentType, OttCommunicationType } from 'wiil-core-js';
 
-// Must be VOICE or UNIFIED
-if (channel.configuration.communicationType === 'TEXT') {
-  console.log('✗ Voice not enabled - communication type is TEXT');
+const channel = await client.deploymentChannels.get('YOUR_CHANNEL_ID');
+
+// configuration depends on deploymentType: narrow to a web channel first
+if (channel.deploymentType === DeploymentType.WEB) {
+  console.log(`Communication: ${channel.configuration.communicationType}`);
+
+  // Must be 'voice' or 'unified'
+  if (channel.configuration.communicationType === OttCommunicationType.TEXT) {
+    console.log("✗ Voice not enabled - communication type is 'text'");
+  }
 }
 ```
 
@@ -404,6 +450,8 @@ if (channel.configuration.communicationType === 'TEXT') {
 
 **Solution**: Update communication type:
 ```typescript
+import { OttCommunicationType } from 'wiil-core-js';
+
 await client.deploymentChannels.update({
   id: 'YOUR_CHANNEL_ID',
   configuration: {
@@ -482,13 +530,15 @@ await client.deploymentConfigs.update({
 
 **Solution**:
 ```typescript
+import { WiilAPIError } from 'wiil-js';
+
 // Implement retry with exponential backoff
-async function retryWithBackoff(fn, maxRetries = 3) {
-  for (let i = 0; i < maxRetries; i++) {
+async function retryWithBackoff<T>(fn: () => Promise<T>, maxRetries = 3): Promise<T> {
+  for (let i = 0; ; i++) {
     try {
       return await fn();
     } catch (error) {
-      if (error.status === 429 && i < maxRetries - 1) {
+      if (error instanceof WiilAPIError && error.statusCode === 429 && i < maxRetries - 1) {
         const delay = Math.pow(2, i) * 1000;
         console.log(`Rate limited. Retrying in ${delay}ms...`);
         await new Promise(resolve => setTimeout(resolve, delay));
@@ -500,7 +550,7 @@ async function retryWithBackoff(fn, maxRetries = 3) {
 }
 
 // Usage
-await retryWithBackoff(() => client.deploymentChannels.create({ ... }));
+const channels = await retryWithBackoff(() => client.deploymentChannels.list({ pageSize: 20 }));
 ```
 
 ---
@@ -534,13 +584,25 @@ try {
 ### 3. Review Error Messages
 
 ```typescript
+import { WiilAPIError, WiilError, WiilNetworkError, WiilValidationError } from 'wiil-js';
+
 try {
-  // Operation
+  await client.deploymentChannels.get('YOUR_CHANNEL_ID');
 } catch (error) {
-  console.log('Error details:');
-  console.log(`  Status: ${error.status}`);
-  console.log(`  Message: ${error.message}`);
-  console.log(`  Details: ${JSON.stringify(error.details, null, 2)}`);
+  if (error instanceof WiilAPIError) {
+    console.log('API error:');
+    console.log(`  Status: ${error.statusCode}`);
+    console.log(`  Code: ${error.code}`);
+  } else if (error instanceof WiilValidationError) {
+    console.log('Validation error (request was not sent)');
+  } else if (error instanceof WiilNetworkError) {
+    console.log('Network error');
+  }
+
+  if (error instanceof WiilError) {
+    console.log(`  Message: ${error.message}`);
+    console.log(`  Details: ${JSON.stringify(error.details, null, 2)}`);
+  }
 }
 ```
 
@@ -553,13 +615,15 @@ Login to WIIL Console to:
 - Monitor usage
 - View error logs
 
-### 5. Enable Debug Logging
+### 5. Check Client Configuration
+
+The client accepts only `apiKey`, `baseUrl` and `timeout` (there is no `debug` option; log errors as shown above):
 
 ```typescript
-// Enable detailed logging
 const client = new WiilClient({
   apiKey: process.env.WIIL_API_KEY!,
-  debug: true  // Enable debug output
+  baseUrl: 'https://api.wiil.io/v1', // Default
+  timeout: 60000                     // Default 30000 ms; slow requests throw WiilNetworkError
 });
 ```
 
@@ -624,7 +688,8 @@ Before deploying to production:
 - **Voice Channels**: [Voice Channels Guide](./voice-channels.md)
 - **SMS Channels**: [SMS Channels Guide](./sms-channels.md)
 - **Web Channels**: [Web Channels Guide](./web-channels.md)
-- **Management**: [Channel Management](./channel-management.md)
+- **Management**: [Deployment Channels Reference](../service-mgt/deployment-channels-guide.md)
+- **Phone Purchase**: [Phone Purchase Guide](./phone-purchase.md)
 
 ---
 

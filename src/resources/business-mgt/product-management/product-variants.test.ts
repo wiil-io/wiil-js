@@ -79,7 +79,7 @@ describe('ProductVariantsResource', () => {
       };
 
       nock(BASE_URL)
-        .post('/product-variants', input)
+        .post('/product-management/variants', input)
         .matchHeader('X-Wiil-Api-Key', API_KEY)
         .reply(200, {
           success: true,
@@ -121,7 +121,7 @@ describe('ProductVariantsResource', () => {
       };
 
       nock(BASE_URL)
-        .post('/product-variants', input)
+        .post('/product-management/variants', input)
         .matchHeader('X-Wiil-Api-Key', API_KEY)
         .reply(200, {
           success: true,
@@ -154,7 +154,7 @@ describe('ProductVariantsResource', () => {
       };
 
       nock(BASE_URL)
-        .get('/product-variants/variant_123')
+        .get('/product-management/variants/variant_123')
         .matchHeader('X-Wiil-Api-Key', API_KEY)
         .reply(200, {
           success: true,
@@ -170,7 +170,7 @@ describe('ProductVariantsResource', () => {
 
     it('should throw API error when variant not found', async () => {
       nock(BASE_URL)
-        .get('/product-variants/invalid_id')
+        .get('/product-management/variants/invalid_id')
         .reply(404, {
           success: false,
           error: { code: 'NOT_FOUND', message: 'Product variant not found' },
@@ -180,105 +180,6 @@ describe('ProductVariantsResource', () => {
       await expect(
         client.productVariants.get('invalid_id')
       ).rejects.toThrow(WiilAPIError);
-    });
-  });
-
-  describe('getByProduct', () => {
-    it('should retrieve product variants by parent product ID', async () => {
-      const mockVariants: ProductVariant[] = [
-        {
-          id: 'variant_1',
-          productId: 'product_123',
-          axisValues: { axis_size: 'value_small' },
-          sku: 'PROD-SM',
-          price: 29.99,
-          isActive: true,
-          isDefault: false,
-          createdAt: Date.now(),
-          updatedAt: Date.now(),
-        },
-        {
-          id: 'variant_2',
-          productId: 'product_123',
-          axisValues: { axis_size: 'value_medium' },
-          sku: 'PROD-MD',
-          price: 34.99,
-          isActive: true,
-          isDefault: true,
-          createdAt: Date.now(),
-          updatedAt: Date.now(),
-        },
-        {
-          id: 'variant_3',
-          productId: 'product_123',
-          axisValues: { axis_size: 'value_large' },
-          sku: 'PROD-LG',
-          price: 39.99,
-          isActive: true,
-          isDefault: false,
-          createdAt: Date.now(),
-          updatedAt: Date.now(),
-        },
-      ];
-
-      const mockResponse: PaginatedResultType<ProductVariant> = {
-        data: mockVariants,
-        meta: {
-          page: 1,
-          pageSize: 20,
-          totalCount: 3,
-          totalPages: 1,
-          hasNextPage: false,
-          hasPreviousPage: false,
-        },
-      };
-
-      nock(BASE_URL)
-        .get('/product-variants/by-product/product_123')
-        .matchHeader('X-Wiil-Api-Key', API_KEY)
-        .reply(200, {
-          success: true,
-          data: mockResponse,
-          metadata: { timestamp: Date.now(), version: 'v1' },
-        });
-
-      const result = await client.productVariants.getByProduct('product_123');
-
-      expect(result.data).toHaveLength(3);
-      expect(result.data.every(v => v.productId === 'product_123')).toBe(true);
-    });
-
-    it('should retrieve variants by product with pagination', async () => {
-      const mockResponse: PaginatedResultType<ProductVariant> = {
-        data: [],
-        meta: {
-          page: 2,
-          pageSize: 10,
-          totalCount: 25,
-          totalPages: 3,
-          hasNextPage: true,
-          hasPreviousPage: true,
-        },
-      };
-
-      nock(BASE_URL)
-        .get('/product-variants/by-product/product_123')
-        .query({ page: '2', pageSize: '10' })
-        .matchHeader('X-Wiil-Api-Key', API_KEY)
-        .reply(200, {
-          success: true,
-          data: mockResponse,
-          metadata: { timestamp: Date.now(), version: 'v1' },
-        });
-
-      const result = await client.productVariants.getByProduct('product_123', {
-        page: 2,
-        pageSize: 10,
-      });
-
-      expect(result.meta.page).toBe(2);
-      expect(result.meta.pageSize).toBe(10);
-      expect(result.meta.hasNextPage).toBe(true);
     });
   });
 
@@ -297,7 +198,7 @@ describe('ProductVariantsResource', () => {
       };
 
       nock(BASE_URL)
-        .get('/product-variants/by-sku/PROD-GRN-001')
+        .get('/product-management/variants/by-sku/PROD-GRN-001')
         .matchHeader('X-Wiil-Api-Key', API_KEY)
         .reply(200, {
           success: true,
@@ -313,7 +214,7 @@ describe('ProductVariantsResource', () => {
 
     it('should return null when SKU not found', async () => {
       nock(BASE_URL)
-        .get('/product-variants/by-sku/INVALID-SKU')
+        .get('/product-management/variants/by-sku/INVALID-SKU')
         .matchHeader('X-Wiil-Api-Key', API_KEY)
         .reply(200, {
           success: true,
@@ -322,6 +223,21 @@ describe('ProductVariantsResource', () => {
         });
 
       const result = await client.productVariants.getBySku('INVALID-SKU');
+
+      expect(result).toBeNull();
+    });
+
+    it('should encode the SKU as a single path segment', async () => {
+      nock(BASE_URL)
+        .get('/product-management/variants/by-sku/SKU%2F001%20A')
+        .matchHeader('X-Wiil-Api-Key', API_KEY)
+        .reply(200, {
+          success: true,
+          data: null,
+          metadata: { timestamp: Date.now(), version: 'v1' },
+        });
+
+      const result = await client.productVariants.getBySku('SKU/001 A');
 
       expect(result).toBeNull();
     });
@@ -342,7 +258,7 @@ describe('ProductVariantsResource', () => {
       };
 
       nock(BASE_URL)
-        .get('/product-variants/default/product_123')
+        .get('/product-management/variants/default/product_123')
         .matchHeader('X-Wiil-Api-Key', API_KEY)
         .reply(200, {
           success: true,
@@ -358,7 +274,7 @@ describe('ProductVariantsResource', () => {
 
     it('should return null when no default variant is set', async () => {
       nock(BASE_URL)
-        .get('/product-variants/default/product_no_default')
+        .get('/product-management/variants/default/product_no_default')
         .matchHeader('X-Wiil-Api-Key', API_KEY)
         .reply(200, {
           success: true,
@@ -395,7 +311,7 @@ describe('ProductVariantsResource', () => {
       };
 
       nock(BASE_URL)
-        .patch('/product-variants/variant_123', updateData)
+        .patch('/product-management/variants/variant_123', updateData)
         .matchHeader('X-Wiil-Api-Key', API_KEY)
         .reply(200, {
           success: true,
@@ -437,7 +353,7 @@ describe('ProductVariantsResource', () => {
       };
 
       nock(BASE_URL)
-        .patch('/product-variants/variant_123', updateData)
+        .patch('/product-management/variants/variant_123', updateData)
         .matchHeader('X-Wiil-Api-Key', API_KEY)
         .reply(200, {
           success: true,
@@ -455,7 +371,7 @@ describe('ProductVariantsResource', () => {
   describe('delete', () => {
     it('should delete a product variant', async () => {
       nock(BASE_URL)
-        .delete('/product-variants/variant_123')
+        .delete('/product-management/variants/variant_123')
         .matchHeader('X-Wiil-Api-Key', API_KEY)
         .reply(200, {
           success: true,
@@ -469,7 +385,7 @@ describe('ProductVariantsResource', () => {
 
     it('should throw API error when variant not found', async () => {
       nock(BASE_URL)
-        .delete('/product-variants/invalid_id')
+        .delete('/product-management/variants/invalid_id')
         .reply(404, {
           success: false,
           error: { code: 'NOT_FOUND', message: 'Product variant not found' },
@@ -479,94 +395,6 @@ describe('ProductVariantsResource', () => {
       await expect(
         client.productVariants.delete('invalid_id')
       ).rejects.toThrow(WiilAPIError);
-    });
-  });
-
-  describe('list', () => {
-    it('should list product variants with pagination', async () => {
-      const mockVariants: ProductVariant[] = [
-        {
-          id: 'variant_1',
-          productId: 'product_1',
-          axisValues: { axis_color: 'value_red' },
-          sku: 'V1-RED',
-          price: 29.99,
-          isActive: true,
-          isDefault: false,
-          createdAt: Date.now(),
-          updatedAt: Date.now(),
-        },
-        {
-          id: 'variant_2',
-          productId: 'product_2',
-          axisValues: { axis_color: 'value_blue' },
-          sku: 'V2-BLU',
-          price: 34.99,
-          isActive: true,
-          isDefault: true,
-          createdAt: Date.now(),
-          updatedAt: Date.now(),
-        },
-      ];
-
-      const mockResponse: PaginatedResultType<ProductVariant> = {
-        data: mockVariants,
-        meta: {
-          page: 1,
-          pageSize: 20,
-          totalCount: 2,
-          totalPages: 1,
-          hasNextPage: false,
-          hasPreviousPage: false,
-        },
-      };
-
-      nock(BASE_URL)
-        .get('/product-variants')
-        .matchHeader('X-Wiil-Api-Key', API_KEY)
-        .reply(200, {
-          success: true,
-          data: mockResponse,
-          metadata: { timestamp: Date.now(), version: 'v1' },
-        });
-
-      const result = await client.productVariants.list();
-
-      expect(result.data).toHaveLength(2);
-      expect(result.meta.totalCount).toBe(2);
-    });
-
-    it('should list variants with custom pagination parameters', async () => {
-      const mockResponse: PaginatedResultType<ProductVariant> = {
-        data: [],
-        meta: {
-          page: 3,
-          pageSize: 15,
-          totalCount: 45,
-          totalPages: 3,
-          hasNextPage: false,
-          hasPreviousPage: true,
-        },
-      };
-
-      nock(BASE_URL)
-        .get('/product-variants')
-        .query({ page: '3', pageSize: '15' })
-        .matchHeader('X-Wiil-Api-Key', API_KEY)
-        .reply(200, {
-          success: true,
-          data: mockResponse,
-          metadata: { timestamp: Date.now(), version: 'v1' },
-        });
-
-      const result = await client.productVariants.list({
-        page: 3,
-        pageSize: 15,
-      });
-
-      expect(result.meta.page).toBe(3);
-      expect(result.meta.pageSize).toBe(15);
-      expect(result.meta.hasPreviousPage).toBe(true);
     });
   });
 
@@ -648,7 +476,7 @@ describe('ProductVariantsResource', () => {
       };
 
       nock(BASE_URL)
-        .post('/product-variants/batch', batchData)
+        .post('/product-management/variants/batch', batchData)
         .matchHeader('X-Wiil-Api-Key', API_KEY)
         .reply(200, {
           success: true,

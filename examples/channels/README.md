@@ -14,10 +14,12 @@ Welcome to the WIIL Platform Deployment Channels documentation. This directory c
 
 ### 🌐 Web Channels
 - **[Web Chat Widget Guide](./web-channels.md)** - Browser-based chat setup
-- **[Widget Customization](./widget-customization.md)** - Theming and styling
+- **[Widget Configuration](./web-channels.md#widget-configuration)** - Position, theme and custom CSS
 
 ### 🔧 Management
 - **[Troubleshooting](./troubleshooting.md)** - Common issues and solutions
+- **[Deployment Channels Reference](../service-mgt/deployment-channels-guide.md)** - Get, update, list and delete channels
+- **[Telephony Provider Reference](../service-mgt/telephony-provider-guide.md)** - Search, pricing and purchase status
 
 ---
 
@@ -25,20 +27,27 @@ Welcome to the WIIL Platform Deployment Channels documentation. This directory c
 
 ### Deploy Voice Agent (5 minutes)
 ```typescript
-import { WiilClient, ProviderType, PhoneNumberType } from 'wiil-js';
+import { WiilClient } from 'wiil-js';
+import { PhonePurchaseStatus } from 'wiil-core-js';
 
 const client = new WiilClient({ apiKey: process.env.WIIL_API_KEY! });
 
-// 1. Purchase phone number
-const purchase = await client.phoneConfigs.purchase({
-  friendlyName: 'Support Line',
+// 1. Purchase phone number (purchase() waits until the purchase finishes)
+const purchase = await client.telephonyProvider.purchase({
   phoneNumber: '+12125551234',
-  providerType: ProviderType.SIGNALWIRE,
-  numberType: PhoneNumberType.LOCAL
+  friendlyName: 'Support Line' // Optional
 });
 
-// 2. Get phone config (after purchase completes ~5 minutes)
+if (purchase.status !== PhonePurchaseStatus.COMPLETED) {
+  throw new Error(`Purchase ${purchase.status}: ${purchase.statusDetails ?? 'no details'}`);
+}
+
+// 2. Get phone config with the auto-created channel IDs
 const phoneConfig = await client.phoneConfigs.getByPhoneNumber('+12125551234');
+
+if (!phoneConfig.voiceChannelId) {
+  throw new Error('No voice channel on this phone number');
+}
 
 // 3. Create deployment
 await client.deploymentConfigs.create({
@@ -53,7 +62,8 @@ await client.deploymentConfigs.create({
 
 ### Deploy Web Chat Agent (2 minutes)
 ```typescript
-import { WiilClient, DeploymentType, OttCommunicationType } from 'wiil-js';
+import { WiilClient } from 'wiil-js';
+import { DeploymentType, OttCommunicationType } from 'wiil-core-js';
 
 const client = new WiilClient({ apiKey: process.env.WIIL_API_KEY! });
 
@@ -93,12 +103,16 @@ console.log(`Add this to your HTML:
 
 ## Channel Types Overview
 
-| Type | Description | Setup Time | Use Case |
-|------|-------------|------------|----------|
-| **CALLS** | Voice telephony | ~5 minutes | Phone support, sales calls |
-| **SMS** | Text messaging | ~5 minutes | SMS notifications, support |
-| **WEB** | Chat widget | ~2 minutes | Website chat, help center |
-| **MOBILE** | Native apps | 🚧 Coming Soon | iOS/Android apps |
+| Type | Value | Description | Setup Time | Use Case |
+|------|-------|-------------|------------|----------|
+| **CALLS** | `'calls'` | Voice telephony | A few minutes | Phone support, sales calls |
+| **SMS** | `'sms'` | Text messaging | A few minutes | SMS notifications, support |
+| **WEB** | `'web'` | Chat widget | ~2 minutes | Website chat, help center |
+| **MOBILE** | `'mobile-app'` | Native apps | Varies | iOS/Android apps |
+| **SOCIAL_MESSAGING** | `'social-messaging'` | WhatsApp, Telegram, Messenger, Instagram DM | Varies | Social messaging support |
+| **EMAIL** | `'email'` | Email | Varies | Email support |
+
+Use the `DeploymentType` enum from `wiil-core-js` rather than string literals.
 
 ---
 

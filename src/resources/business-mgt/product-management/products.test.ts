@@ -5,8 +5,16 @@
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import nock from 'nock';
 import { WiilClient } from '../../../client/WiilClient';
-import { ProductCategory, BusinessProduct, PaginatedResultType } from 'wiil-core-js';
-import { WiilAPIError } from '../../../errors/WiilError';
+import {
+  ProductCategory,
+  BusinessProduct,
+  CreateBusinessProduct,
+  UpdateBusinessProduct,
+  ProductDisplay,
+  PaginatedResultType,
+  StockStatus,
+} from 'wiil-core-js';
+import { WiilAPIError, WiilValidationError } from '../../../errors/WiilError';
 
 const BASE_URL = 'https://api.wiil.io/v1';
 const API_KEY = 'test-api-key';
@@ -31,12 +39,14 @@ describe('ProductsResource', () => {
         const input = {
           name: 'Electronics',
           description: 'Electronic devices and accessories',
+          isDefault: false,
         };
 
         const mockResponse: ProductCategory = {
           id: 'category_123',
           name: 'Electronics',
           description: 'Electronic devices and accessories',
+          isDefault: false,
           createdAt: Date.now(),
           updatedAt: Date.now(),
         };
@@ -59,11 +69,13 @@ describe('ProductsResource', () => {
       it('should create a default category', async () => {
         const input = {
           name: 'Uncategorized',
+          isDefault: true,
         };
 
         const mockResponse: ProductCategory = {
           id: 'category_default',
           name: 'Uncategorized',
+          isDefault: true,
           createdAt: Date.now(),
           updatedAt: Date.now(),
         };
@@ -80,6 +92,7 @@ describe('ProductsResource', () => {
         const result = await client.products.createCategory(input);
 
         expect(result.name).toBe('Uncategorized');
+        expect(result.isDefault).toBe(true);
       });
     });
 
@@ -89,6 +102,7 @@ describe('ProductsResource', () => {
           id: 'category_123',
           name: 'Clothing',
           description: 'Apparel and fashion items',
+          isDefault: false,
           createdAt: Date.now(),
           updatedAt: Date.now(),
         };
@@ -130,6 +144,7 @@ describe('ProductsResource', () => {
             id: 'category_1',
             name: 'Electronics',
             description: 'Electronic devices',
+            isDefault: false,
             createdAt: Date.now(),
             updatedAt: Date.now(),
           },
@@ -137,6 +152,7 @@ describe('ProductsResource', () => {
             id: 'category_2',
             name: 'Clothing',
             description: 'Apparel items',
+            isDefault: false,
             createdAt: Date.now(),
             updatedAt: Date.now(),
           },
@@ -215,6 +231,7 @@ describe('ProductsResource', () => {
           id: 'category_123',
           name: 'Updated Electronics',
           description: 'Modern electronic devices and gadgets',
+          isDefault: false,
           createdAt: Date.now(),
           updatedAt: Date.now(),
         };
@@ -268,48 +285,72 @@ describe('ProductsResource', () => {
 
   describe('Products', () => {
     describe('create', () => {
-      it('should create a new product with full details', async () => {
-        const input = {
+      it('should create a new product with variants and axis bindings', async () => {
+        const input: CreateBusinessProduct = {
           name: 'Wireless Mouse',
           description: 'Ergonomic wireless mouse with 6 buttons',
           price: 29.99,
-          sku: 'WM-2024-BLK',
-          barcode: '123456789012',
           categoryId: 'category_electronics',
           brand: 'TechBrand',
+          isAlcoholic: false,
+          requiresAmount: false,
           trackInventory: true,
-          stockQuantity: 150,
-          lowStockThreshold: 20,
-          weight: 0.25,
-          dimensions: {
-            length: 4.5,
-            width: 2.8,
-            height: 1.6,
-            unit: 'inches' as const,
-          },
           isActive: true,
+          axisBindings: [{ axisId: 'axis_color', displayOrder: 0 }],
+          variants: [
+            {
+              axisValues: { axis_color: 'value_black' },
+              sku: 'WM-2024-BLK',
+              barcode: '123456789012',
+              stockQuantity: 150,
+              lowStockThreshold: 20,
+              weight: 0.25,
+              dimensions: {
+                length: 4.5,
+                width: 2.8,
+                height: 1.6,
+                unit: 'inches',
+              },
+              isActive: true,
+              isDefault: true,
+            },
+          ],
         };
 
-        const mockResponse: BusinessProduct = {
+        const mockResponse: ProductDisplay = {
           id: 'product_123',
           name: 'Wireless Mouse',
           description: 'Ergonomic wireless mouse with 6 buttons',
           price: 29.99,
-          sku: 'WM-2024-BLK',
-          barcode: '123456789012',
           categoryId: 'category_electronics',
           brand: 'TechBrand',
+          isAlcoholic: false,
+          requiresAmount: false,
           trackInventory: true,
-          stockQuantity: 150,
-          lowStockThreshold: 20,
-          weight: 0.25,
-          dimensions: {
-            length: 4.5,
-            width: 2.8,
-            height: 1.6,
-            unit: 'inches',
-          },
           isActive: true,
+          variants: [
+            {
+              id: 'variant_123',
+              productId: 'product_123',
+              axisValues: { axis_color: 'value_black' },
+              sku: 'WM-2024-BLK',
+              barcode: '123456789012',
+              stockQuantity: 150,
+              lowStockThreshold: 20,
+              weight: 0.25,
+              dimensions: {
+                length: 4.5,
+                width: 2.8,
+                height: 1.6,
+                unit: 'inches',
+              },
+              isActive: true,
+              isDefault: true,
+              stockStatus: StockStatus.IN_STOCK,
+            },
+          ],
+          priceRange: { min: 29.99, max: 29.99 },
+          isVariantSelectable: false,
           createdAt: Date.now(),
           updatedAt: Date.now(),
         };
@@ -328,27 +369,52 @@ describe('ProductsResource', () => {
         expect(result.id).toBe('product_123');
         expect(result.name).toBe('Wireless Mouse');
         expect(result.price).toBe(29.99);
-        expect(result.sku).toBe('WM-2024-BLK');
         expect(result.trackInventory).toBe(true);
-        expect(result.stockQuantity).toBe(150);
-        expect(result.dimensions?.length).toBe(4.5);
+        expect(result.variants).toHaveLength(1);
+        expect(result.variants[0].sku).toBe('WM-2024-BLK');
+        expect(result.variants[0].stockQuantity).toBe(150);
+        expect(result.variants[0].dimensions?.length).toBe(4.5);
+        expect(result.variants[0].stockStatus).toBe(StockStatus.IN_STOCK);
       });
 
       it('should create a product with minimal details', async () => {
-        const input = {
+        const input: CreateBusinessProduct = {
           name: 'Basic Item',
           price: 9.99,
-          isActive: true,
+          categoryId: 'category_default',
+          isAlcoholic: false,
+          requiresAmount: false,
           trackInventory: false,
+          isActive: true,
+          variants: [
+            {
+              axisValues: {},
+              isActive: true,
+              isDefault: true,
+            },
+          ],
         };
 
-        const mockResponse: BusinessProduct = {
+        const mockResponse: ProductDisplay = {
           id: 'product_456',
           name: 'Basic Item',
           price: 9.99,
           categoryId: 'category_default',
+          isAlcoholic: false,
+          requiresAmount: false,
           trackInventory: false,
           isActive: true,
+          variants: [
+            {
+              id: 'variant_456',
+              productId: 'product_456',
+              axisValues: {},
+              isActive: true,
+              isDefault: true,
+              stockStatus: StockStatus.IN_STOCK,
+            },
+          ],
+          isVariantSelectable: false,
           createdAt: Date.now(),
           updatedAt: Date.now(),
         };
@@ -366,6 +432,24 @@ describe('ProductsResource', () => {
 
         expect(result.id).toBe('product_456');
         expect(result.trackInventory).toBe(false);
+        expect(result.variants[0].isDefault).toBe(true);
+      });
+
+      it('should throw validation error when no variant is provided', async () => {
+        const input: CreateBusinessProduct = {
+          name: 'No Variants',
+          price: 9.99,
+          categoryId: 'category_default',
+          isAlcoholic: false,
+          requiresAmount: false,
+          trackInventory: false,
+          isActive: true,
+          variants: [],
+        };
+
+        await expect(
+          client.products.create(input)
+        ).rejects.toThrow(WiilValidationError);
       });
     });
 
@@ -376,11 +460,12 @@ describe('ProductsResource', () => {
           name: 'Laptop Computer',
           description: '15-inch laptop with 16GB RAM',
           price: 1299.99,
-          sku: 'LT-2024-15',
+          skuPattern: 'LT-{size}',
           categoryId: 'category_electronics',
           brand: 'CompBrand',
+          isAlcoholic: false,
+          requiresAmount: false,
           trackInventory: true,
-          stockQuantity: 25,
           isActive: true,
           createdAt: Date.now(),
           updatedAt: Date.now(),
@@ -418,16 +503,16 @@ describe('ProductsResource', () => {
     });
 
     describe('getBySku', () => {
-      it('should retrieve a product by SKU', async () => {
+      it('should retrieve a product by variant SKU', async () => {
         const mockResponse: BusinessProduct = {
           id: 'product_123',
           name: 'Keyboard',
           description: 'Mechanical keyboard',
           price: 89.99,
-          sku: 'KB-2024-MEC',
           categoryId: 'category_electronics',
+          isAlcoholic: false,
+          requiresAmount: false,
           trackInventory: true,
-          stockQuantity: 50,
           isActive: true,
           createdAt: Date.now(),
           updatedAt: Date.now(),
@@ -444,23 +529,48 @@ describe('ProductsResource', () => {
 
         const result = await client.products.getBySku('KB-2024-MEC');
 
-        expect(result.sku).toBe('KB-2024-MEC');
+        expect(result.id).toBe('product_123');
         expect(result.name).toBe('Keyboard');
+      });
+
+      it('should encode the SKU as a single path segment', async () => {
+        const mockResponse: BusinessProduct = {
+          id: 'product_123',
+          name: 'Keyboard',
+          price: 89.99,
+          categoryId: 'category_electronics',
+          isAlcoholic: false,
+          requiresAmount: false,
+          trackInventory: false,
+          isActive: true,
+        };
+
+        nock(BASE_URL)
+          .get('/product-management/products/by-sku/KB%2F2024%20MEC')
+          .matchHeader('X-Wiil-Api-Key', API_KEY)
+          .reply(200, {
+            success: true,
+            data: mockResponse,
+            metadata: { timestamp: Date.now(), version: 'v1' },
+          });
+
+        const result = await client.products.getBySku('KB/2024 MEC');
+
+        expect(result.id).toBe('product_123');
       });
     });
 
     describe('getByBarcode', () => {
-      it('should retrieve a product by barcode', async () => {
+      it('should retrieve a product by variant barcode', async () => {
         const mockResponse: BusinessProduct = {
           id: 'product_456',
           name: 'Monitor',
           description: '27-inch 4K monitor',
           price: 399.99,
-          sku: 'MON-2024-27',
-          barcode: '987654321098',
           categoryId: 'category_electronics',
+          isAlcoholic: false,
+          requiresAmount: false,
           trackInventory: true,
-          stockQuantity: 30,
           isActive: true,
           createdAt: Date.now(),
           updatedAt: Date.now(),
@@ -477,7 +587,7 @@ describe('ProductsResource', () => {
 
         const result = await client.products.getByBarcode('987654321098');
 
-        expect(result.barcode).toBe('987654321098');
+        expect(result.id).toBe('product_456');
         expect(result.name).toBe('Monitor');
       });
     });
@@ -490,6 +600,8 @@ describe('ProductsResource', () => {
             name: 'Product A',
             price: 49.99,
             categoryId: 'category_1',
+            isAlcoholic: false,
+            requiresAmount: false,
             trackInventory: false,
             isActive: true,
             createdAt: Date.now(),
@@ -500,8 +612,9 @@ describe('ProductsResource', () => {
             name: 'Product B',
             price: 79.99,
             categoryId: 'category_1',
+            isAlcoholic: false,
+            requiresAmount: false,
             trackInventory: true,
-            stockQuantity: 100,
             isActive: true,
             createdAt: Date.now(),
             updatedAt: Date.now(),
@@ -577,8 +690,9 @@ describe('ProductsResource', () => {
             name: 'Mouse',
             price: 29.99,
             categoryId: 'category_electronics',
+            isAlcoholic: false,
+            requiresAmount: false,
             trackInventory: true,
-            stockQuantity: 100,
             isActive: true,
             createdAt: Date.now(),
             updatedAt: Date.now(),
@@ -588,8 +702,9 @@ describe('ProductsResource', () => {
             name: 'Keyboard',
             price: 89.99,
             categoryId: 'category_electronics',
+            isAlcoholic: false,
+            requiresAmount: false,
             trackInventory: true,
-            stockQuantity: 75,
             isActive: true,
             createdAt: Date.now(),
             updatedAt: Date.now(),
@@ -665,8 +780,9 @@ describe('ProductsResource', () => {
             description: 'Ergonomic wireless mouse',
             price: 29.99,
             categoryId: 'category_electronics',
+            isAlcoholic: false,
+            requiresAmount: false,
             trackInventory: true,
-            stockQuantity: 50,
             isActive: true,
             createdAt: Date.now(),
             updatedAt: Date.now(),
@@ -677,8 +793,9 @@ describe('ProductsResource', () => {
             description: 'Compact wireless keyboard',
             price: 59.99,
             categoryId: 'category_electronics',
+            isAlcoholic: false,
+            requiresAmount: false,
             trackInventory: true,
-            stockQuantity: 30,
             isActive: true,
             createdAt: Date.now(),
             updatedAt: Date.now(),
@@ -749,11 +866,10 @@ describe('ProductsResource', () => {
 
     describe('update', () => {
       it('should update a product', async () => {
-        const updateData = {
+        const updateData: UpdateBusinessProduct = {
           id: 'product_123',
           name: 'Premium Wireless Mouse',
           price: 34.99,
-          stockQuantity: 200,
           isActive: true,
         };
 
@@ -762,10 +878,10 @@ describe('ProductsResource', () => {
           name: 'Premium Wireless Mouse',
           description: 'Ergonomic wireless mouse with 6 buttons',
           price: 34.99,
-          sku: 'WM-2024-BLK',
           categoryId: 'category_electronics',
+          isAlcoholic: false,
+          requiresAmount: false,
           trackInventory: true,
-          stockQuantity: 200,
           isActive: true,
           createdAt: Date.now(),
           updatedAt: Date.now(),
@@ -784,32 +900,24 @@ describe('ProductsResource', () => {
 
         expect(result.name).toBe('Premium Wireless Mouse');
         expect(result.price).toBe(34.99);
-        expect(result.stockQuantity).toBe(200);
       });
 
-      it('should update product dimensions', async () => {
-        const updateData = {
+      it('should send only the fields being changed', async () => {
+        const updateData: UpdateBusinessProduct = {
           id: 'product_456',
-          dimensions: {
-            length: 10.5,
-            width: 8.2,
-            height: 3.1,
-            unit: 'cm' as const,
-          },
+          requiresAmount: true,
+          taxRuleIds: ['tax_rule_1'],
         };
 
         const mockResponse: BusinessProduct = {
           id: 'product_456',
-          name: 'Product',
-          price: 99.99,
+          name: 'Custom Engraving',
+          price: 0,
           categoryId: 'category_1',
+          isAlcoholic: false,
+          requiresAmount: true,
+          taxRuleIds: ['tax_rule_1'],
           trackInventory: false,
-          dimensions: {
-            length: 10.5,
-            width: 8.2,
-            height: 3.1,
-            unit: 'cm',
-          },
           isActive: true,
           createdAt: Date.now(),
           updatedAt: Date.now(),
@@ -826,8 +934,36 @@ describe('ProductsResource', () => {
 
         const result = await client.products.update(updateData);
 
-        expect(result.dimensions?.length).toBe(10.5);
-        expect(result.dimensions?.unit).toBe('cm');
+        expect(result.requiresAmount).toBe(true);
+        expect(result.taxRuleIds).toEqual(['tax_rule_1']);
+      });
+    });
+
+    describe('updateStatus', () => {
+      it('should set the active status of a product', async () => {
+        const mockResponse: BusinessProduct = {
+          id: 'product_123',
+          name: 'Wireless Mouse',
+          price: 29.99,
+          categoryId: 'category_electronics',
+          isAlcoholic: false,
+          requiresAmount: false,
+          trackInventory: true,
+          isActive: false,
+        };
+
+        nock(BASE_URL)
+          .patch('/product-management/products/product_123/status', { isActive: false })
+          .matchHeader('X-Wiil-Api-Key', API_KEY)
+          .reply(200, {
+            success: true,
+            data: mockResponse,
+            metadata: { timestamp: Date.now(), version: 'v1' },
+          });
+
+        const result = await client.products.updateStatus('product_123', false);
+
+        expect(result.isActive).toBe(false);
       });
     });
 
@@ -858,6 +994,88 @@ describe('ProductsResource', () => {
         await expect(
           client.products.delete('invalid_id')
         ).rejects.toThrow(WiilAPIError);
+      });
+    });
+
+    describe('createBatch', () => {
+      it('should create multiple products in batch', async () => {
+        const batchData: CreateBusinessProduct[] = [
+          {
+            name: 'T-Shirt',
+            price: 19.99,
+            categoryId: 'category_clothing',
+            isAlcoholic: false,
+            requiresAmount: false,
+            trackInventory: false,
+            isActive: true,
+            variants: [{ axisValues: {}, isActive: true, isDefault: true }],
+          },
+        ];
+
+        const mockResponse: PaginatedResultType<ProductDisplay> = {
+          data: [
+            {
+              id: 'product_tshirt',
+              name: 'T-Shirt',
+              price: 19.99,
+              categoryId: 'category_clothing',
+              isAlcoholic: false,
+              requiresAmount: false,
+              trackInventory: false,
+              isActive: true,
+              variants: [
+                {
+                  id: 'variant_tshirt',
+                  productId: 'product_tshirt',
+                  axisValues: {},
+                  isActive: true,
+                  isDefault: true,
+                  stockStatus: StockStatus.IN_STOCK,
+                },
+              ],
+              isVariantSelectable: false,
+            },
+          ],
+          meta: {
+            page: 1,
+            pageSize: 1,
+            totalCount: 1,
+            totalPages: 1,
+            hasNextPage: false,
+            hasPreviousPage: false,
+          },
+        };
+
+        nock(BASE_URL)
+          .post('/product-management/products/batch', batchData)
+          .matchHeader('X-Wiil-Api-Key', API_KEY)
+          .reply(200, {
+            success: true,
+            data: mockResponse,
+            metadata: { timestamp: Date.now(), version: 'v1' },
+          });
+
+        const result = await client.products.createBatch(batchData);
+
+        expect(result.data).toHaveLength(1);
+        expect(result.data[0].variants[0].id).toBe('variant_tshirt');
+      });
+
+      it('should throw validation error when batch size exceeds limit', async () => {
+        const oversizedBatch: CreateBusinessProduct[] = Array.from({ length: 101 }, (_, i) => ({
+          name: `Product ${i}`,
+          price: 1,
+          categoryId: 'category_1',
+          isAlcoholic: false,
+          requiresAmount: false,
+          trackInventory: false,
+          isActive: true,
+          variants: [{ axisValues: {}, isActive: true, isDefault: true }],
+        }));
+
+        await expect(
+          client.products.createBatch(oversizedBatch)
+        ).rejects.toThrow(WiilValidationError);
       });
     });
   });

@@ -2,7 +2,7 @@
 
 **Set up AI-powered voice calls on your phone number**
 
-**Setup Time**: ~5 minutes (including phone purchase)
+**Setup Time**: A few minutes (including phone purchase)
 
 ---
 
@@ -35,20 +35,23 @@ import { WiilClient } from 'wiil-js';
 
 const client = new WiilClient({ apiKey: process.env.WIIL_API_KEY! });
 
-// Search for phone numbers
+// Search for phone numbers (paginated: { data, meta })
 const numbers = await client.telephonyProvider.getPhoneNumbers();
 
-console.log(`Found ${numbers.length} available numbers`);
+console.log(`Found ${numbers.data.length} available numbers`);
 
-// Search with filters
+// Search with filters (areaCode, contains, postalCode)
 const filteredNumbers = await client.telephonyProvider.getPhoneNumbers({
   areaCode: '212'
 });
 
+const voiceNumbers = filteredNumbers.data.filter(n => n.capabilities.voice);
+console.log(`${voiceNumbers.length} numbers in 212 support voice`);
+
 // Get pricing
 const pricing = await client.telephonyProvider.getPricing();
 
-console.log('Pricing:', pricing);
+console.log('Pricing:', pricing.data);
 ```
 
 > **📖 See Full Guide**: [Phone Purchase Guide](./phone-purchase.md) for complete details on searching and purchasing phone numbers.
@@ -59,16 +62,21 @@ Voice channels are created automatically when you purchase a phone number.
 
 ```typescript
 import { WiilClient } from 'wiil-js';
+import { PhonePurchaseStatus } from 'wiil-core-js';
 
 const client = new WiilClient({ apiKey: process.env.WIIL_API_KEY! });
 
+// purchase() waits until the purchase is completed, failed or cancelled (up to 2 minutes)
 const phonePurchase = await client.telephonyProvider.purchase({
   phoneNumber: '+12125551234',
   friendlyName: 'Customer Support Line' // Optional
 });
 
 console.log(`Purchase ID: ${phonePurchase.id}`);
-console.log('Processing... (under 5 minutes)');
+
+if (phonePurchase.status !== PhonePurchaseStatus.COMPLETED) {
+  throw new Error(`Purchase ${phonePurchase.status}: ${phonePurchase.statusDetails ?? 'no details'}`);
+}
 ```
 
 ### Step 2: Get Voice Channel ID
@@ -76,15 +84,17 @@ console.log('Processing... (under 5 minutes)');
 After purchase completes, retrieve the phone configuration to get the `voiceChannelId`.
 
 ```typescript
-// Wait for purchase to complete (under 5 minutes)
-await new Promise(resolve => setTimeout(resolve, 300000));
-
 const phoneConfig = await client.phoneConfigs.getByPhoneNumber('+12125551234');
 
 console.log('Phone Configuration:');
-console.log(`  Voice Channel ID: ${phoneConfig.voiceChannelId}`);
-console.log(`  SMS Channel ID: ${phoneConfig.smsChannelId}`);
-console.log(`  Status: ${phoneConfig.status}`);
+console.log(`  Voice Channel ID: ${phoneConfig.voiceChannelId ?? 'none'}`);
+console.log(`  SMS Channel ID: ${phoneConfig.smsChannelId ?? 'none'}`);
+
+// voiceChannelId can be null
+const voiceChannelId = phoneConfig.voiceChannelId;
+if (!voiceChannelId) {
+  throw new Error('No voice channel on this phone number');
+}
 ```
 
 **Output**:
@@ -92,7 +102,6 @@ console.log(`  Status: ${phoneConfig.status}`);
 Phone Configuration:
   Voice Channel ID: 2s3t4u5v6w7x8y9z0a1b
   SMS Channel ID: 3t4u5v6w7x8y9z0a1b2c
-  Status: ACTIVE
 ```
 
 **Important**: Save the `voiceChannelId` - you'll need it to create the deployment.
@@ -100,17 +109,13 @@ Phone Configuration:
 ### Step 3: Create Voice Deployment
 
 ```typescript
-import { DeploymentStatus, DeploymentProvisioningType } from 'wiil-core-js';
-
 const deployment = await client.deploymentConfigs.create({
   projectId: 'YOUR_PROJECT_ID',
-  deploymentChannelId: phoneConfig.voiceChannelId, // ← Use voice channel ID
+  deploymentChannelId: voiceChannelId, // ← Use voice channel ID
   agentConfigurationId: 'YOUR_AGENT_ID',
   instructionConfigurationId: 'YOUR_INSTRUCTION_ID',
   deploymentName: 'Voice Support Agent',
-  isActive: true,
-  deploymentStatus: DeploymentStatus.PENDING,
-  provisioningType: DeploymentProvisioningType.DIRECT
+  isActive: true
 });
 
 console.log('✓ Voice deployment created!');
@@ -135,11 +140,11 @@ Your AI agent will answer and handle the conversation!
 ### Get Channel by ID
 
 ```typescript
-const voiceChannel = await client.deploymentChannels.get(phoneConfig.voiceChannelId);
+const voiceChannel = await client.deploymentChannels.get(voiceChannelId);
 
 console.log('Voice Channel Details:');
 console.log(`  Name: ${voiceChannel.channelName}`);
-console.log(`  Type: ${voiceChannel.deploymentType}`); // "CALLS"
+console.log(`  Type: ${voiceChannel.deploymentType}`); // "calls"
 console.log(`  Phone: ${voiceChannel.channelIdentifier}`);
 console.log(`  Recording: ${voiceChannel.recordingEnabled}`);
 ```
@@ -163,12 +168,12 @@ console.log(`Voice Channel ID: ${voiceChannel.id}`);
 
 ```typescript
 import { WiilClient } from 'wiil-js';
-import { DeploymentStatus, DeploymentProvisioningType } from 'wiil-core-js';
+import { PhonePurchaseStatus } from 'wiil-core-js';
 
 async function setupVoiceChannel() {
   const client = new WiilClient({ apiKey: process.env.WIIL_API_KEY! });
 
-  // 1. Purchase phone number
+  // 1. Purchase phone number (waits until the purchase finishes, up to 2 minutes)
   console.log('1. Purchasing phone number...');
   const purchase = await client.telephonyProvider.purchase({
     phoneNumber: '+12125551234',
@@ -177,46 +182,32 @@ async function setupVoiceChannel() {
 
   console.log(`Purchase ID: ${purchase.id}`);
 
-  // 2. Wait for completion
-  console.log('2. Waiting for purchase to complete (under 5 minutes)...');
-  let phoneConfig;
-  let attempts = 0;
-  const maxAttempts = 60;
-
-  while (attempts < maxAttempts) {
-    try {
-      phoneConfig = await client.phoneConfigs.getByPhoneNumber('+12125551234');
-      if (phoneConfig.status === 'ACTIVE') {
-        console.log('✓ Phone purchase completed!');
-        break;
-      }
-    } catch (error) {
-      // Phone config not ready yet
-    }
-
-    await new Promise(resolve => setTimeout(resolve, 5000));
-    attempts++;
+  // 2. Check the purchase result
+  if (purchase.status !== PhonePurchaseStatus.COMPLETED) {
+    throw new Error(`Purchase ${purchase.status}: ${purchase.statusDetails ?? 'no details'}`);
   }
-
-  if (!phoneConfig || phoneConfig.status !== 'ACTIVE') {
-    throw new Error('Phone purchase timeout');
-  }
+  console.log('2. ✓ Phone purchase completed!');
 
   // 3. Get voice channel ID
+  const phoneConfig = await client.phoneConfigs.getByPhoneNumber(purchase.phoneNumber);
+  const voiceChannelId = phoneConfig.voiceChannelId;
+
+  if (!voiceChannelId) {
+    throw new Error('No voice channel on this phone number');
+  }
+
   console.log('3. Voice channel auto-created:');
-  console.log(`   Voice Channel ID: ${phoneConfig.voiceChannelId}`);
+  console.log(`   Voice Channel ID: ${voiceChannelId}`);
 
   // 4. Create deployment
   console.log('4. Creating voice deployment...');
   const deployment = await client.deploymentConfigs.create({
     projectId: 'YOUR_PROJECT_ID',
-    deploymentChannelId: phoneConfig.voiceChannelId,
+    deploymentChannelId: voiceChannelId,
     agentConfigurationId: 'YOUR_AGENT_ID',
     instructionConfigurationId: 'YOUR_INSTRUCTION_ID',
     deploymentName: 'Voice Support Agent',
-    isActive: true,
-    deploymentStatus: DeploymentStatus.PENDING,
-    provisioningType: DeploymentProvisioningType.DIRECT
+    isActive: true
   });
 
   console.log('✓ Setup complete!');
@@ -239,21 +230,15 @@ Configure your agent to support multiple languages:
 ```typescript
 // In your Agent Configuration
 const agentConfig = await client.agentConfigs.create({
-  agentName: 'Sofia',
-  voiceId: 'shimmer', // Supports multiple languages
-  language: 'en-US', // Default language
-  // Agent will auto-detect and respond in caller's language
+  name: 'Sofia',
+  modelId: 'YOUR_MODEL_ID',                        // WIIL model ID from client.supportModels
+  instructionConfigurationId: 'YOUR_INSTRUCTION_ID',
+  enableAutomaticLanguageSwitch: true,             // Switch to the caller's language
+  supportLanguages: ['en-US', 'es-US']             // languageId values from the model's supportLanguages
 });
 ```
 
-**Supported Languages**:
-- English (US, UK, AU)
-- Spanish (ES, MX)
-- French (FR, CA)
-- German (DE)
-- Italian (IT)
-- Portuguese (BR, PT)
-- And more...
+**Supported Languages**: depend on the model. Check `model.supportLanguages` on the model returned by `client.supportModels` (for example `getDefaultMultiMode()`).
 
 ---
 
@@ -263,7 +248,7 @@ const agentConfig = await client.agentConfigs.create({
 
 ```typescript
 const updatedChannel = await client.deploymentChannels.update({
-  id: phoneConfig.voiceChannelId,
+  id: voiceChannelId,
   recordingEnabled: true
 });
 ```
@@ -272,7 +257,7 @@ const updatedChannel = await client.deploymentChannels.update({
 
 ```typescript
 const updatedChannel = await client.deploymentChannels.update({
-  id: phoneConfig.voiceChannelId,
+  id: voiceChannelId,
   recordingEnabled: false
 });
 ```
@@ -285,13 +270,26 @@ const updatedChannel = await client.deploymentChannels.update({
 
 ### Agent Voice Selection
 
-Choose from available voices in your Agent Configuration:
+Voices come from the model. List them, then pass the chosen voice in `requiredModelConfig`:
 
 ```typescript
+const model = await client.supportModels.getDefaultMultiMode();
+if (!model) {
+  throw new Error('No default multi-mode model available');
+}
+
+model.supportedVoices?.forEach(voice => {
+  console.log(`${voice.voiceId} - ${voice.name} (${voice.gender})`);
+});
+
 const agentConfig = await client.agentConfigs.create({
-  agentName: 'Rachel',
-  voiceId: 'alloy',    // Options: alloy, echo, fable, onyx, nova, shimmer
-  language: 'en-US'
+  name: 'Rachel',
+  modelId: model.modelId,
+  instructionConfigurationId: 'YOUR_INSTRUCTION_ID',
+  requiredModelConfig: {
+    voiceId: 'VOICE_ID_FROM_LIST',
+    languageId: 'en-US'
+  }
 });
 ```
 
@@ -301,10 +299,10 @@ const agentConfig = await client.agentConfigs.create({
 ## Troubleshooting
 
 ### Calls not connecting
-1. ✅ Verify phone purchase completed (`status: ACTIVE`)
+1. ✅ Verify phone purchase completed (`telephonyProvider.getPurchaseStatus(purchaseId)` returns `completed`)
 2. ✅ Check deployment is active (`isActive: true`)
-3. ✅ Ensure `voiceChannelId` is correct
-4. ✅ Verify phone number has voice capability enabled
+3. ✅ Ensure `voiceChannelId` is set (not `null`) and correct
+4. ✅ Verify the number supports voice (`capabilities.voice` in the search results)
 5. ✅ Check account has sufficient credits
 
 
@@ -326,7 +324,7 @@ const agentConfig = await client.agentConfigs.create({
 ## Next Steps
 
 - **SMS**: [SMS Channels Guide](./sms-channels.md)
-- **Management**: [Channel Management](./channel-management.md)
+- **Management**: [Deployment Channels Reference](../service-mgt/deployment-channels-guide.md)
 - **Troubleshooting**: [Troubleshooting Guide](./troubleshooting.md)
 - **Phone Purchase**: [Phone Purchase Guide](./phone-purchase.md)
 

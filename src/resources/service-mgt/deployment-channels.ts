@@ -7,7 +7,7 @@ import {
   DeploymentChannel,
   CreateDeploymentChannelSchema,
   CreateDeploymentChannel,
-  DeploymentChannelUpdateRequest,
+  DeploymentChannelUpdateRequestSchema,
   PaginatedResultType,
   PaginationRequest,
   UpdateDeploymentChannel,
@@ -40,17 +40,18 @@ export interface DeleteDeploymentChannelOptions {
  * const client = new WiilClient({ apiKey: 'your-api-key' });
  *
  * // Create a new deployment channel
- * const channel = await client.channels.create({
- *   channelIdentifier: '+1234567890',
- *   channelType: 'CALLS',
- *   name: 'Customer Support Line'
+ * const channel = await client.deploymentChannels.create({
+ *   deploymentType: DeploymentType.CALLS,
+ *   channelIdentifier: '+12125551234',
+ *   channelName: 'Customer Support Line',
+ *   configuration: { phoneConfigurationId: 'phone_123' }
  * });
  *
  * // Get channels by type
- * const callChannels = await client.channels.listByType('CALLS');
+ * const callChannels = await client.deploymentChannels.listByType(DeploymentType.CALLS);
  *
  * // Get channel by identifier
- * const channel = await client.channels.getByIdentifier('+1234567890', 'CALLS');
+ * const sameChannel = await client.deploymentChannels.getByIdentifier('+12125551234', DeploymentType.CALLS);
  * ```
  */
 export class DeploymentChannelsResource {
@@ -128,7 +129,8 @@ export class DeploymentChannelsResource {
   public async update(data: UpdateDeploymentChannel): Promise<DeploymentChannel> {
     return this.http.patch<UpdateDeploymentChannel, DeploymentChannel>(
       this.resource_path,
-      data
+      data,
+      DeploymentChannelUpdateRequestSchema
     );
   }
 
@@ -188,7 +190,7 @@ export class DeploymentChannelsResource {
   /**
    * Lists deployment channels by deployment type with optional pagination.
    *
-   * @param type - Deployment type (CALLS, SMS, WEB, MOBILE)
+   * @param type - Deployment type (calls, sms, web, mobile-app, social-messaging, email)
    * @param params - Pagination parameters
    * @returns Promise resolving to paginated list of deployment channels
    *

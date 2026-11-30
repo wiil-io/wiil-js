@@ -9,14 +9,13 @@ import {
   CreateCallRequestSchema,
   UpdateCallRequest,
   UpdateCallRequestSchema,
-  CallRequestResult,
   CallRequestStatus,
-  ScheduleType,
   PaginatedResultType,
   PaginationRequest,
 } from 'wiil-core-js';
 import { HttpClient } from '../../client/HttpClient';
 import { WiilValidationError } from '../../errors/WiilError';
+import { OutboundBatchResult } from './batch-result';
 
 const BATCH_LIMIT = 50;
 
@@ -38,7 +37,8 @@ const BATCH_LIMIT = 50;
  *   to: '+14155551234',
  *   from: '+14155555678',
  *   agentConfigurationId: 'agent_123',
- *   scheduleType: 'IMMEDIATE'
+ *   scheduleType: ScheduleType.IMMEDIATE,
+ *   status: CallRequestStatus.PENDING
  * });
  *
  * // Schedule a call for later
@@ -46,8 +46,9 @@ const BATCH_LIMIT = 50;
  *   to: '+14155551234',
  *   from: '+14155555678',
  *   agentConfigurationId: 'agent_123',
- *   scheduleType: 'SCHEDULED',
- *   scheduledAt: Date.now() + 3600000 // 1 hour from now
+ *   scheduleType: ScheduleType.SCHEDULED,
+ *   scheduledAt: Date.now() + 3600000, // 1 hour from now
+ *   status: CallRequestStatus.PENDING
  * });
  * ```
  */
@@ -69,8 +70,9 @@ export class OutboundCallsResource {
   /**
    * Creates a new outbound call request.
    *
-   * @param data - Call request data
-   * @returns Promise resolving to the call request result
+   * @param data - Call request data. One of `phoneConfigurationId`, `from`, or
+   * `agentConfigurationId` is required.
+   * @returns Promise resolving to the created call request
    *
    * @throws {@link WiilValidationError} - When input validation fails
    * @throws {@link WiilAPIError} - When the API returns an error
@@ -78,19 +80,20 @@ export class OutboundCallsResource {
    *
    * @example
    * ```typescript
-   * const result = await client.outboundCalls.create({
+   * const call = await client.outboundCalls.create({
    *   to: '+14155551234',
    *   from: '+14155555678',
    *   agentConfigurationId: 'agent_123',
-   *   scheduleType: 'IMMEDIATE',
+   *   scheduleType: ScheduleType.IMMEDIATE,
+   *   status: CallRequestStatus.PENDING,
    *   maxDuration: 300, // 5 minutes
    *   maxRetries: 2
    * });
-   * console.log('Call initiated:', result.request?.id);
+   * console.log('Call created:', call.id, call.status);
    * ```
    */
-  public async create(data: CreateCallRequest): Promise<CallRequestResult> {
-    return this.http.post<CreateCallRequest, CallRequestResult>(
+  public async create(data: CreateCallRequest): Promise<BusinessCallRequest> {
+    return this.http.post<CreateCallRequest, BusinessCallRequest>(
       this.resource_path,
       data,
       CreateCallRequestSchema
@@ -159,7 +162,7 @@ export class OutboundCallsResource {
    *
    * @example
    * ```typescript
-   * const pendingCalls = await client.outboundCalls.getByStatus('PENDING');
+   * const pendingCalls = await client.outboundCalls.getByStatus(CallRequestStatus.PENDING);
    * console.log(`Found ${pendingCalls.meta.totalCount} pending calls`);
    * ```
    */
@@ -174,41 +177,6 @@ export class OutboundCallsResource {
     if (params?.pageSize) queryParams.append('pageSize', params.pageSize.toString());
 
     const path = `${this.resource_path}/by-status?${queryParams.toString()}`;
-
-    return this.http.get<PaginatedResultType<BusinessCallRequest>>(path);
-  }
-
-  /**
-   * Retrieves call requests scheduled within a date range.
-   *
-   * @param startDate - Range start timestamp
-   * @param endDate - Range end timestamp
-   * @param params - Optional pagination parameters
-   * @returns Promise resolving to paginated list of call requests
-   *
-   * @throws {@link WiilAPIError} - When the API returns an error
-   * @throws {@link WiilNetworkError} - When network communication fails
-   *
-   * @example
-   * ```typescript
-   * const tomorrow = Date.now() + 24 * 60 * 60 * 1000;
-   * const calls = await client.outboundCalls.getByDateRange(Date.now(), tomorrow);
-   * console.log(`Found ${calls.meta.totalCount} calls scheduled for tomorrow`);
-   * ```
-   */
-  public async getByDateRange(
-    startDate: number,
-    endDate: number,
-    params?: Partial<PaginationRequest>
-  ): Promise<PaginatedResultType<BusinessCallRequest>> {
-    const queryParams = new URLSearchParams();
-    queryParams.append('startDate', startDate.toString());
-    queryParams.append('endDate', endDate.toString());
-
-    if (params?.page) queryParams.append('page', params.page.toString());
-    if (params?.pageSize) queryParams.append('pageSize', params.pageSize.toString());
-
-    const path = `${this.resource_path}/by-date-range?${queryParams.toString()}`;
 
     return this.http.get<PaginatedResultType<BusinessCallRequest>>(path);
   }
@@ -234,7 +202,7 @@ export class OutboundCallsResource {
    */
   public async update(data: UpdateCallRequest): Promise<BusinessCallRequest> {
     return this.http.patch<UpdateCallRequest, BusinessCallRequest>(
-      this.resource_path,
+      `${this.resource_path}/${data.id}`,
       data,
       UpdateCallRequestSchema
     );
@@ -252,8 +220,8 @@ export class OutboundCallsResource {
    *
    * @example
    * ```typescript
-   * const updated = await client.outboundCalls.updateStatus('call_123', 'CANCELLED');
-   * console.log('Call cancelled:', updated.status);
+   * const updated = await client.outboundCalls.updateStatus('call_123', CallRequestStatus.SCHEDULED);
+   * console.log('Call status:', updated.status);
    * ```
    */
   public async updateStatus(id: string, status: CallRequestStatus): Promise<BusinessCallRequest> {
@@ -267,7 +235,6 @@ export class OutboundCallsResource {
    * Cancels a call request.
    *
    * @param id - Call request ID
-   * @param reason - Optional cancellation reason
    * @returns Promise resolving to the cancelled call request
    *
    * @throws {@link WiilAPIError} - When the call request is not found or API returns an error
@@ -275,35 +242,13 @@ export class OutboundCallsResource {
    *
    * @example
    * ```typescript
-   * const cancelled = await client.outboundCalls.cancel('call_123', 'Customer requested');
-   * console.log('Call cancelled:', cancelled.id);
+   * const cancelled = await client.outboundCalls.cancel('call_123');
+   * console.log('Call status:', cancelled.status);
    * ```
    */
-  public async cancel(id: string, reason?: string): Promise<BusinessCallRequest> {
-    return this.http.post<{ reason?: string }, BusinessCallRequest>(
+  public async cancel(id: string): Promise<BusinessCallRequest> {
+    return this.http.post<Record<string, never>, BusinessCallRequest>(
       `${this.resource_path}/${id}/cancel`,
-      { reason }
-    );
-  }
-
-  /**
-   * Retries a failed call request.
-   *
-   * @param id - Call request ID
-   * @returns Promise resolving to the call request result
-   *
-   * @throws {@link WiilAPIError} - When the call request is not found or API returns an error
-   * @throws {@link WiilNetworkError} - When network communication fails
-   *
-   * @example
-   * ```typescript
-   * const result = await client.outboundCalls.retry('call_123');
-   * console.log('Retry initiated:', result.success);
-   * ```
-   */
-  public async retry(id: string): Promise<CallRequestResult> {
-    return this.http.post<Record<string, never>, CallRequestResult>(
-      `${this.resource_path}/${id}/retry`,
       {}
     );
   }
@@ -363,8 +308,13 @@ export class OutboundCallsResource {
   /**
    * Creates multiple call requests in a single batch request.
    *
+   * @remarks
+   * Each item is created independently: the result lists the created call
+   * requests and, for every item that could not be created, its index in
+   * `data` and the error.
+   *
    * @param data - Array of call request data (maximum 50 items)
-   * @returns Promise resolving to paginated result of created call requests
+   * @returns Promise resolving to the created call requests and per-item failures
    *
    * @throws {@link WiilValidationError} - When input validation fails or batch limit exceeded
    * @throws {@link WiilAPIError} - When the API returns an error
@@ -372,16 +322,16 @@ export class OutboundCallsResource {
    *
    * @example
    * ```typescript
-   * const calls = await client.outboundCalls.createBatch([
-   *   { to: '+14155551234', from: '+14155555678', agentConfigurationId: 'agent_123', scheduleType: 'IMMEDIATE' },
-   *   { to: '+14155551235', from: '+14155555678', agentConfigurationId: 'agent_123', scheduleType: 'IMMEDIATE' }
+   * const result = await client.outboundCalls.createBatch([
+   *   { to: '+14155551234', agentConfigurationId: 'agent_123', scheduleType: ScheduleType.IMMEDIATE, status: CallRequestStatus.PENDING },
+   *   { to: '+14155551235', agentConfigurationId: 'agent_123', scheduleType: ScheduleType.IMMEDIATE, status: CallRequestStatus.PENDING }
    * ]);
-   * console.log(`Created ${calls.data.length} call requests`);
+   * console.log(`Created ${result.created.length} call requests, ${result.failed.length} failed`);
    * ```
    */
   public async createBatch(
     data: CreateCallRequest[]
-  ): Promise<PaginatedResultType<BusinessCallRequest>> {
+  ): Promise<OutboundBatchResult<BusinessCallRequest>> {
     if (data.length > BATCH_LIMIT) {
       throw new WiilValidationError(
         `Batch size exceeds maximum limit of ${BATCH_LIMIT}`,
@@ -399,7 +349,7 @@ export class OutboundCallsResource {
       }
     }
 
-    return this.http.post<CreateCallRequest[], PaginatedResultType<BusinessCallRequest>>(
+    return this.http.post<CreateCallRequest[], OutboundBatchResult<BusinessCallRequest>>(
       `${this.resource_path}/batch`,
       data
     );

@@ -13,11 +13,11 @@ import {
   PaginationRequest,
   RoomReservationSlotQueryRequest,
   RoomReservationSlotQueryResponse,
+  RoomReservationOccupant,
+  ReplaceRoomReservationOccupants,
+  ReplaceRoomReservationOccupantsSchema,
 } from 'wiil-core-js';
 import { HttpClient } from '../../../client/HttpClient';
-import { WiilValidationError } from '../../../errors/WiilError';
-
-const BATCH_LIMIT = 50;
 
 /**
  * Resource class for managing room reservations in the WIIL Platform.
@@ -74,10 +74,29 @@ export class RoomReservationsResource {
     return this.http.get<RoomReservation>(`${this.resource_path}/${id}`);
   }
 
+  public async getOccupants(
+    reservationId: string
+  ): Promise<RoomReservationOccupant[]> {
+    return this.http.get<RoomReservationOccupant[]>(
+      `${this.resource_path}/${reservationId}/occupants`
+    );
+  }
+
+  public async replaceOccupants(
+    reservationId: string,
+    occupants: ReplaceRoomReservationOccupants
+  ): Promise<RoomReservationOccupant[]> {
+    const parsed = ReplaceRoomReservationOccupantsSchema.parse(occupants);
+    return this.http.put<ReplaceRoomReservationOccupants, RoomReservationOccupant[]>(
+      `${this.resource_path}/${reservationId}/occupants`,
+      parsed
+    );
+  }
+
   /**
-   * Retrieves room reservations by guest ID.
+   * Retrieves room reservations by primary guest ID.
    *
-   * @param guestId - Guest ID
+   * @param guestId - Primary guest (customer) ID
    * @param params - Optional pagination parameters
    * @returns Promise resolving to paginated list of reservations
    *
@@ -93,7 +112,7 @@ export class RoomReservationsResource {
     if (params?.page) queryParams.append('page', params.page.toString());
     if (params?.pageSize) queryParams.append('pageSize', params.pageSize.toString());
 
-    const path = `${this.resource_path}/by-guest/${guestId}${queryParams.toString() ? `?${queryParams.toString()}` : ''}`;
+    const path = `${this.resource_path}/by-primary-guest/${guestId}${queryParams.toString() ? `?${queryParams.toString()}` : ''}`;
 
     return this.http.get<PaginatedResultType<RoomReservation>>(path);
   }
@@ -140,8 +159,8 @@ export class RoomReservationsResource {
   ): Promise<PaginatedResultType<RoomReservation>> {
     const queryParams = new URLSearchParams();
 
-    queryParams.append('checkInStart', startDate.toString());
-    queryParams.append('checkInEnd', endDate.toString());
+    queryParams.append('start', startDate.toString());
+    queryParams.append('end', endDate.toString());
     if (params?.page) queryParams.append('page', params.page.toString());
     if (params?.pageSize) queryParams.append('pageSize', params.pageSize.toString());
 
@@ -180,9 +199,9 @@ export class RoomReservationsResource {
    * @throws {@link WiilNetworkError} - When network communication fails
    */
   public async cancel(id: string, reason?: string): Promise<RoomReservation> {
-    return this.http.post<{ reason?: string }, RoomReservation>(
+    return this.http.post<{ cancelReason?: string }, RoomReservation>(
       `${this.resource_path}/${id}/cancel`,
-      { reason }
+      reason !== undefined ? { cancelReason: reason } : {}
     );
   }
 
@@ -244,42 +263,6 @@ export class RoomReservationsResource {
 
     return this.http.get<RoomReservationSlotQueryResponse>(
       `${this.resource_path}/available-slots?${queryParams.toString()}`
-    );
-  }
-
-  /**
-   * Creates multiple room reservations in a single batch request.
-   *
-   * @param data - Array of reservation data (maximum 50 items)
-   * @returns Promise resolving to paginated result of created reservations
-   *
-   * @throws {@link WiilValidationError} - When input validation fails or batch limit exceeded
-   * @throws {@link WiilAPIError} - When the API returns an error
-   * @throws {@link WiilNetworkError} - When network communication fails
-   */
-  public async createBatch(
-    data: CreateRoomReservation[]
-  ): Promise<PaginatedResultType<RoomReservation>> {
-    if (data.length > BATCH_LIMIT) {
-      throw new WiilValidationError(
-        `Batch size exceeds maximum limit of ${BATCH_LIMIT}`,
-        [{ path: ['data'], message: `Array length ${data.length} exceeds maximum of ${BATCH_LIMIT}` }]
-      );
-    }
-
-    for (let i = 0; i < data.length; i++) {
-      const validation = CreateRoomReservationSchema.safeParse(data[i]);
-      if (!validation.success) {
-        throw new WiilValidationError(
-          `Validation failed for item at index ${i}`,
-          validation.error.issues
-        );
-      }
-    }
-
-    return this.http.post<CreateRoomReservation[], PaginatedResultType<RoomReservation>>(
-      `${this.resource_path}/batch`,
-      data
     );
   }
 }

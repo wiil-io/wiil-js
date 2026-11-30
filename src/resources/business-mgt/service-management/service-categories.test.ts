@@ -5,11 +5,50 @@
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import nock from 'nock';
 import { WiilClient } from '../../../client/WiilClient';
-import { ServiceCategory, PaginatedResultType } from 'wiil-core-js';
-import { WiilAPIError } from '../../../errors/WiilError';
+import {
+  ServiceCategory,
+  CreateServiceCategory,
+  UpdateServiceCategory,
+  PaginatedResultType,
+  BusinessIntegrationProvider,
+} from 'wiil-core-js';
+import { WiilAPIError, WiilValidationError } from '../../../errors/WiilError';
 
 const BASE_URL = 'https://api.wiil.io/v1';
 const API_KEY = 'test-api-key';
+const TIMESTAMP = 1735689600;
+
+/**
+ * Builds a service category shaped like the API response.
+ */
+function buildCategory(overrides: Partial<ServiceCategory> = {}): ServiceCategory {
+  return {
+    id: 'cat_123',
+    name: 'Hair Services',
+    isActive: true,
+    createdAt: TIMESTAMP,
+    updatedAt: TIMESTAMP,
+    ...overrides,
+  };
+}
+
+function buildPage(
+  data: ServiceCategory[],
+  meta: Partial<PaginatedResultType<ServiceCategory>['meta']> = {}
+): PaginatedResultType<ServiceCategory> {
+  return {
+    data,
+    meta: {
+      page: 1,
+      pageSize: 20,
+      totalCount: data.length,
+      totalPages: 1,
+      hasNextPage: false,
+      hasPreviousPage: false,
+      ...meta,
+    },
+  };
+}
 
 describe('ServiceCategoriesResource', () => {
   let client: WiilClient;
@@ -27,22 +66,13 @@ describe('ServiceCategoriesResource', () => {
 
   describe('create', () => {
     it('should create a service category with basic details', async () => {
-      const input = {
-        organizationId: 'org_123',
+      const input: CreateServiceCategory = {
         name: 'Hair Services',
         description: 'All haircut and styling services',
         isActive: true,
       };
 
-      const mockResponse: ServiceCategory = {
-        id: 'cat_123',
-        organizationId: 'org_123',
-        name: 'Hair Services',
-        description: 'All haircut and styling services',
-        isActive: true,
-        createdAt: Date.now(),
-        updatedAt: Date.now(),
-      };
+      const mockResponse = buildCategory({ description: 'All haircut and styling services' });
 
       nock(BASE_URL)
         .post('/service-categories', input)
@@ -56,15 +86,13 @@ describe('ServiceCategoriesResource', () => {
       const result = await client.serviceCategories.create(input);
 
       expect(result.id).toBe('cat_123');
-      expect(result.organizationId).toBe('org_123');
       expect(result.name).toBe('Hair Services');
       expect(result.description).toBe('All haircut and styling services');
       expect(result.isActive).toBe(true);
     });
 
     it('should create a service category with display order and image', async () => {
-      const input = {
-        organizationId: 'org_456',
+      const input: CreateServiceCategory = {
         name: 'Spa Treatments',
         description: 'Relaxation and wellness services',
         imageUrl: 'https://example.com/spa.jpg',
@@ -72,17 +100,13 @@ describe('ServiceCategoriesResource', () => {
         isActive: true,
       };
 
-      const mockResponse: ServiceCategory = {
+      const mockResponse = buildCategory({
         id: 'cat_456',
-        organizationId: 'org_456',
         name: 'Spa Treatments',
         description: 'Relaxation and wellness services',
         imageUrl: 'https://example.com/spa.jpg',
         displayOrder: 2,
-        isActive: true,
-        createdAt: Date.now(),
-        updatedAt: Date.now(),
-      };
+      });
 
       nock(BASE_URL)
         .post('/service-categories', input)
@@ -101,28 +125,28 @@ describe('ServiceCategoriesResource', () => {
     });
 
     it('should create a service category with channel mappings', async () => {
-      const input = {
-        organizationId: 'org_789',
+      const input: CreateServiceCategory = {
         name: 'Consultations',
         channelMappings: [
-          { channelId: 'yelp', externalCategoryId: 'yelp_cat_123' },
-          { channelId: 'google', externalCategoryId: 'google_cat_456' },
+          {
+            businessIntegrationConfigurationId: 'bic_square',
+            businessIntegrationProvider: BusinessIntegrationProvider.SQUARE,
+            externalCategoryId: 'sq_cat_123',
+          },
+          {
+            businessIntegrationConfigurationId: 'bic_zoho',
+            businessIntegrationProvider: BusinessIntegrationProvider.ZOHO_BOOKINGS,
+            externalCategoryId: 'zb_cat_456',
+          },
         ],
         isActive: true,
       };
 
-      const mockResponse: ServiceCategory = {
+      const mockResponse = buildCategory({
         id: 'cat_789',
-        organizationId: 'org_789',
         name: 'Consultations',
-        channelMappings: [
-          { channelId: 'yelp', externalCategoryId: 'yelp_cat_123' },
-          { channelId: 'google', externalCategoryId: 'google_cat_456' },
-        ],
-        isActive: true,
-        createdAt: Date.now(),
-        updatedAt: Date.now(),
-      };
+        channelMappings: input.channelMappings,
+      });
 
       nock(BASE_URL)
         .post('/service-categories', input)
@@ -136,23 +160,28 @@ describe('ServiceCategoriesResource', () => {
       const result = await client.serviceCategories.create(input);
 
       expect(result.channelMappings).toHaveLength(2);
-      expect(result.channelMappings![0].channelId).toBe('yelp');
-      expect(result.channelMappings![1].channelId).toBe('google');
+      expect(result.channelMappings![0].businessIntegrationProvider).toBe(BusinessIntegrationProvider.SQUARE);
+      expect(result.channelMappings![1].externalCategoryId).toBe('zb_cat_456');
+    });
+
+    it('should throw validation error for an empty category name', async () => {
+      const input: CreateServiceCategory = {
+        name: '',
+        isActive: true,
+      };
+
+      await expect(
+        client.serviceCategories.create(input)
+      ).rejects.toThrow(WiilValidationError);
     });
   });
 
   describe('get', () => {
     it('should retrieve a service category by ID', async () => {
-      const mockResponse: ServiceCategory = {
-        id: 'cat_123',
-        organizationId: 'org_123',
-        name: 'Hair Services',
+      const mockResponse = buildCategory({
         description: 'Professional hair services',
         displayOrder: 1,
-        isActive: true,
-        createdAt: Date.now(),
-        updatedAt: Date.now(),
-      };
+      });
 
       nock(BASE_URL)
         .get('/service-categories/cat_123')
@@ -187,24 +216,19 @@ describe('ServiceCategoriesResource', () => {
 
   describe('update', () => {
     it('should update a service category name', async () => {
-      const input = {
+      const input: UpdateServiceCategory = {
         id: 'cat_123',
         name: 'Premium Hair Services',
       };
 
-      const mockResponse: ServiceCategory = {
-        id: 'cat_123',
-        organizationId: 'org_123',
+      const mockResponse = buildCategory({
         name: 'Premium Hair Services',
         description: 'Professional hair services',
         displayOrder: 1,
-        isActive: true,
-        createdAt: Date.now(),
-        updatedAt: Date.now(),
-      };
+      });
 
       nock(BASE_URL)
-        .patch('/service-categories', input)
+        .patch('/service-categories/cat_123', input)
         .matchHeader('X-Wiil-Api-Key', API_KEY)
         .reply(200, {
           success: true,
@@ -219,24 +243,21 @@ describe('ServiceCategoriesResource', () => {
     });
 
     it('should update display order and active status', async () => {
-      const input = {
+      const input: UpdateServiceCategory = {
         id: 'cat_456',
         displayOrder: 5,
         isActive: false,
       };
 
-      const mockResponse: ServiceCategory = {
+      const mockResponse = buildCategory({
         id: 'cat_456',
-        organizationId: 'org_456',
         name: 'Spa Treatments',
         displayOrder: 5,
         isActive: false,
-        createdAt: Date.now(),
-        updatedAt: Date.now(),
-      };
+      });
 
       nock(BASE_URL)
-        .patch('/service-categories', input)
+        .patch('/service-categories/cat_456', input)
         .matchHeader('X-Wiil-Api-Key', API_KEY)
         .reply(200, {
           success: true,
@@ -248,6 +269,42 @@ describe('ServiceCategoriesResource', () => {
 
       expect(result.displayOrder).toBe(5);
       expect(result.isActive).toBe(false);
+    });
+  });
+
+  describe('toggleActive', () => {
+    it('should set the active status of a service category', async () => {
+      const mockResponse = buildCategory({ isActive: false });
+
+      nock(BASE_URL)
+        .post('/service-categories/cat_123/toggle-active', { isActive: false })
+        .matchHeader('X-Wiil-Api-Key', API_KEY)
+        .reply(200, {
+          success: true,
+          data: mockResponse,
+          metadata: { timestamp: Date.now(), version: 'v1' },
+        });
+
+      const result = await client.serviceCategories.toggleActive('cat_123', false);
+
+      expect(result.isActive).toBe(false);
+    });
+
+    it('should reactivate a service category', async () => {
+      const mockResponse = buildCategory({ isActive: true });
+
+      nock(BASE_URL)
+        .post('/service-categories/cat_123/toggle-active', { isActive: true })
+        .matchHeader('X-Wiil-Api-Key', API_KEY)
+        .reply(200, {
+          success: true,
+          data: mockResponse,
+          metadata: { timestamp: Date.now(), version: 'v1' },
+        });
+
+      const result = await client.serviceCategories.toggleActive('cat_123', true);
+
+      expect(result.isActive).toBe(true);
     });
   });
 
@@ -283,38 +340,10 @@ describe('ServiceCategoriesResource', () => {
 
   describe('list', () => {
     it('should list service categories with pagination', async () => {
-      const mockCategories: ServiceCategory[] = [
-        {
-          id: 'cat_1',
-          organizationId: 'org_123',
-          name: 'Hair Services',
-          displayOrder: 1,
-          isActive: true,
-          createdAt: Date.now(),
-          updatedAt: Date.now(),
-        },
-        {
-          id: 'cat_2',
-          organizationId: 'org_123',
-          name: 'Spa Treatments',
-          displayOrder: 2,
-          isActive: true,
-          createdAt: Date.now(),
-          updatedAt: Date.now(),
-        },
-      ];
-
-      const mockResponse: PaginatedResultType<ServiceCategory> = {
-        data: mockCategories,
-        meta: {
-          page: 1,
-          pageSize: 20,
-          totalCount: 2,
-          totalPages: 1,
-          hasNextPage: false,
-          hasPreviousPage: false,
-        },
-      };
+      const mockResponse = buildPage([
+        buildCategory({ id: 'cat_1', name: 'Hair Services', displayOrder: 1 }),
+        buildCategory({ id: 'cat_2', name: 'Spa Treatments', displayOrder: 2 }),
+      ]);
 
       nock(BASE_URL)
         .get('/service-categories')
@@ -334,17 +363,14 @@ describe('ServiceCategoriesResource', () => {
     });
 
     it('should list categories with custom pagination parameters', async () => {
-      const mockResponse: PaginatedResultType<ServiceCategory> = {
-        data: [],
-        meta: {
-          page: 2,
-          pageSize: 10,
-          totalCount: 25,
-          totalPages: 3,
-          hasNextPage: true,
-          hasPreviousPage: true,
-        },
-      };
+      const mockResponse = buildPage([], {
+        page: 2,
+        pageSize: 10,
+        totalCount: 25,
+        totalPages: 3,
+        hasNextPage: true,
+        hasPreviousPage: true,
+      });
 
       nock(BASE_URL)
         .get('/service-categories')
@@ -370,50 +396,20 @@ describe('ServiceCategoriesResource', () => {
 
   describe('createBatch', () => {
     it('should create multiple service categories in batch', async () => {
-      const input = [
-        { organizationId: 'org_123', name: 'Hair Services', isActive: true },
-        { organizationId: 'org_123', name: 'Spa Treatments', isActive: true },
-        { organizationId: 'org_123', name: 'Nail Services', isActive: true },
+      const input: CreateServiceCategory[] = [
+        { name: 'Hair Services', isActive: true },
+        { name: 'Spa Treatments', isActive: true },
+        { name: 'Nail Services', isActive: true },
       ];
 
-      const mockCategories: ServiceCategory[] = [
-        {
-          id: 'cat_1',
-          organizationId: 'org_123',
-          name: 'Hair Services',
-          isActive: true,
-          createdAt: Date.now(),
-          updatedAt: Date.now(),
-        },
-        {
-          id: 'cat_2',
-          organizationId: 'org_123',
-          name: 'Spa Treatments',
-          isActive: true,
-          createdAt: Date.now(),
-          updatedAt: Date.now(),
-        },
-        {
-          id: 'cat_3',
-          organizationId: 'org_123',
-          name: 'Nail Services',
-          isActive: true,
-          createdAt: Date.now(),
-          updatedAt: Date.now(),
-        },
-      ];
-
-      const mockResponse: PaginatedResultType<ServiceCategory> = {
-        data: mockCategories,
-        meta: {
-          page: 1,
-          pageSize: 3,
-          totalCount: 3,
-          totalPages: 1,
-          hasNextPage: false,
-          hasPreviousPage: false,
-        },
-      };
+      const mockResponse = buildPage(
+        [
+          buildCategory({ id: 'cat_1', name: 'Hair Services' }),
+          buildCategory({ id: 'cat_2', name: 'Spa Treatments' }),
+          buildCategory({ id: 'cat_3', name: 'Nail Services' }),
+        ],
+        { pageSize: 3 }
+      );
 
       nock(BASE_URL)
         .post('/service-categories/batch', input)
@@ -433,8 +429,7 @@ describe('ServiceCategoriesResource', () => {
     });
 
     it('should throw validation error when batch exceeds limit', async () => {
-      const input = Array(51).fill({
-        organizationId: 'org_123',
+      const input: CreateServiceCategory[] = Array(51).fill({
         name: 'Category',
         isActive: true,
       });

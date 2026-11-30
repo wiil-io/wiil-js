@@ -14,8 +14,8 @@ const client = new WiilClient({
 // Get available phone numbers
 const numbers = await client.telephonyProvider.getPhoneNumbers();
 
-console.log('Available numbers:', numbers.length);
-numbers.forEach(num => {
+console.log('Available numbers:', numbers.data.length);
+numbers.data.forEach(num => {
   console.log(`- ${num.phoneNumber} (${num.friendlyName})`);
 });
 ```
@@ -24,10 +24,12 @@ numbers.forEach(num => {
 
 The telephony provider resource provides:
 
-- **Phone Number Discovery**: Search for available phone numbers by area code, region, or capabilities
+- **Phone Number Discovery**: Search for available phone numbers by area code, number pattern, or postal code
 - **Pricing Information**: Get current pricing for different phone number types
 - **Phone Number Purchase**: Acquire phone numbers for use in call/SMS deployments
 - **Purchase Status Tracking**: Monitor the status of phone number purchases
+
+`getPhoneNumbers()` and `getPricing()` return paginated results (`{ data, meta }`).
 
 ## Phone Number Search Options
 
@@ -37,6 +39,8 @@ The telephony provider resource provides:
 | contains | string | Number pattern to search for |
 | postalCode | string | Postal code filter |
 
+These are the only search options.
+
 ## Operations
 
 ### Get Available Phone Numbers
@@ -45,12 +49,14 @@ The telephony provider resource provides:
 // Get all available numbers
 const numbers = await client.telephonyProvider.getPhoneNumbers();
 
-console.log('Found', numbers.length, 'available phone numbers');
+console.log('Found', numbers.data.length, 'available phone numbers');
 
-numbers.forEach(num => {
+numbers.data.forEach(num => {
+  const { voice, SMS, MMS } = num.capabilities;
   console.log(`${num.phoneNumber}:`);
   console.log(`  Friendly Name: ${num.friendlyName}`);
-  console.log(`  Capabilities: ${num.capabilities?.join(', ')}`);
+  console.log(`  Location: ${num.rateCenter ?? '-'}, ${num.region ?? '-'} ${num.postalCode ?? ''}`);
+  console.log(`  Capabilities: voice=${voice}, SMS=${SMS}, MMS=${MMS}`);
 });
 ```
 
@@ -61,8 +67,8 @@ const numbers = await client.telephonyProvider.getPhoneNumbers({
   areaCode: '206',
 });
 
-console.log('Seattle area numbers:', numbers.length);
-numbers.forEach(num => {
+console.log('Seattle area numbers:', numbers.data.length);
+numbers.data.forEach(num => {
   console.log(`- ${num.phoneNumber}`);
 });
 ```
@@ -74,7 +80,7 @@ const numbers = await client.telephonyProvider.getPhoneNumbers({
   contains: '555',
 });
 
-console.log('Numbers containing 555:', numbers.length);
+console.log('Numbers containing 555:', numbers.data.length);
 ```
 
 ### Filter by Postal Code
@@ -84,7 +90,7 @@ const numbers = await client.telephonyProvider.getPhoneNumbers({
   postalCode: '98101',
 });
 
-console.log('Numbers in postal code 98101:', numbers.length);
+console.log('Numbers in postal code 98101:', numbers.data.length);
 ```
 
 ### Get Pricing Information
@@ -93,33 +99,41 @@ console.log('Numbers in postal code 98101:', numbers.length);
 const pricing = await client.telephonyProvider.getPricing();
 
 console.log('Phone number pricing:');
-pricing.forEach(price => {
-  console.log(`  ${price.number_type}: $${price.price}`);
+pricing.data.forEach(price => {
+  console.log(`  ${price.number_type}: ${price.price} ${price.currency} (${price.priceUnit})`);
 });
 ```
 
 ### Purchase a Phone Number
 
+`purchase()` takes `{ phoneNumber, friendlyName? }` and waits for the purchase to finish: it polls every 5 seconds and returns once the status is `completed`, `failed` or `cancelled`, or throws after 2 minutes.
+
 ```typescript
+import { PhonePurchaseStatus } from 'wiil-core-js';
+
 // Search for available numbers
 const numbers = await client.telephonyProvider.getPhoneNumbers({
   areaCode: '415',
 });
 
-if (numbers.length === 0) {
+if (numbers.data.length === 0) {
   throw new Error('No numbers available in this area');
 }
 
 // Purchase the first available number
 const purchase = await client.telephonyProvider.purchase({
-  phoneNumber: numbers[0].phoneNumber,
+  phoneNumber: numbers.data[0].phoneNumber,
   friendlyName: 'Customer Support Line',
 });
 
-console.log('Purchase initiated:');
+console.log('Purchase finished:');
 console.log('  Phone Number:', purchase.phoneNumber);
 console.log('  Purchase ID:', purchase.id);
 console.log('  Status:', purchase.status);
+
+if (purchase.status !== PhonePurchaseStatus.COMPLETED) {
+  console.log('  Details:', purchase.statusDetails);
+}
 ```
 
 ### Check Purchase Status
@@ -140,18 +154,20 @@ console.log('  Status:', status.status);
 
 ```typescript
 enum PhonePurchaseStatus {
-  PENDING = 'pending',       // Purchase initiated
-  PROCESSING = 'processing', // Being processed by provider
+  PENDING = 'pending',       // Purchase initiated, still being processed
   COMPLETED = 'completed',   // Successfully purchased
   FAILED = 'failed',         // Purchase failed
   CANCELLED = 'cancelled'    // Purchase cancelled
 }
 ```
 
+Import it from `wiil-core-js`.
+
 ## Complete Example
 
 ```typescript
-import { WiilClient, PhonePurchaseStatus } from 'wiil-js';
+import { WiilClient } from 'wiil-js';
+import { PhonePurchaseStatus } from 'wiil-core-js';
 
 const client = new WiilClient({
   apiKey: process.env.WIIL_API_KEY!,
@@ -163,24 +179,24 @@ async function exploreTelephonyProvider() {
   const pricing = await client.telephonyProvider.getPricing();
 
   console.log('\nPhone number pricing:');
-  pricing.forEach(p => {
-    console.log(`  ${p.number_type}: $${p.price}`);
+  pricing.data.forEach(p => {
+    console.log(`  ${p.number_type}: ${p.price} ${p.currency}`);
   });
 
   // 2. Search for available numbers
   console.log('\nSearching for available phone numbers...');
   const numbers = await client.telephonyProvider.getPhoneNumbers();
 
-  console.log(`Found ${numbers.length} available numbers`);
+  console.log(`Found ${numbers.data.length} available numbers`);
 
-  if (numbers.length === 0) {
+  if (numbers.data.length === 0) {
     console.log('No numbers available');
     return;
   }
 
   // Display first 5 numbers
   console.log('\nFirst 5 available numbers:');
-  numbers.slice(0, 5).forEach(num => {
+  numbers.data.slice(0, 5).forEach(num => {
     console.log(`  ${num.phoneNumber} - ${num.friendlyName}`);
   });
 
@@ -190,13 +206,13 @@ async function exploreTelephonyProvider() {
     areaCode: '206',
   });
 
-  console.log(`Found ${seattleNumbers.length} numbers in 206 area code`);
+  console.log(`Found ${seattleNumbers.data.length} numbers in 206 area code`);
 
   // 4. Example purchase (commented out to prevent actual purchases)
   /*
   console.log('\nPurchasing phone number...');
   const purchase = await client.telephonyProvider.purchase({
-    phoneNumber: numbers[0].phoneNumber,
+    phoneNumber: numbers.data[0].phoneNumber,
     friendlyName: 'Test Support Line',
   });
 
@@ -216,23 +232,23 @@ exploreTelephonyProvider().catch(console.error);
 
 ## Best Practices
 
-1. **Check availability before purchasing** - Always search for available numbers first and select from the results.
+1. **Check availability before purchasing** - Always search for available numbers first and select from the results. Numbers with `requiresAdditionalRequirements: true` need regulatory information and cannot be bought directly.
 
 2. **Use area codes strategically** - Filter by area code to get numbers that match your target audience's location.
 
 3. **Set meaningful friendly names** - Use descriptive friendly names to identify phone numbers in your admin console.
 
-4. **Handle purchase polling** - The `purchase()` method automatically polls until completion. The default timeout is 2 minutes.
+4. **Handle purchase polling** - The `purchase()` method automatically polls until completion. The timeout is 2 minutes.
 
-5. **Plan for failures** - Phone number purchases can fail due to carrier issues. Always handle the FAILED status gracefully.
+5. **Plan for failures** - Phone number purchases can fail due to carrier issues. Always handle the `failed` and `cancelled` statuses gracefully.
 
 ## Troubleshooting
 
 ### No Numbers Available
 
-**Error:**
+**Symptom:**
 ```
-No phone numbers available
+getPhoneNumbers() returns an empty data array
 ```
 
 **Solution:**
@@ -244,8 +260,8 @@ const areaCodes = ['206', '415', '212', '310'];
 
 for (const areaCode of areaCodes) {
   const numbers = await client.telephonyProvider.getPhoneNumbers({ areaCode });
-  if (numbers.length > 0) {
-    console.log(`Found ${numbers.length} numbers in area code ${areaCode}`);
+  if (numbers.data.length > 0) {
+    console.log(`Found ${numbers.data.length} numbers in area code ${areaCode}`);
     break;
   }
 }
@@ -255,17 +271,18 @@ for (const areaCode of areaCodes) {
 
 **Error:**
 ```
-Error: Phone number purchase timed out after 120000ms
+Error: Phone number purchase timed out after 120000ms. Last status: pending
 ```
 
 **Solution:**
-The purchase is still processing on the provider side. Check the status manually:
+The purchase is still processing on the provider side. The thrown error does not include the purchase ID; if you have it, check the status manually:
 
 ```typescript
-// If you have the purchase ID, check status
+import { PhonePurchaseStatus } from 'wiil-core-js';
+
 const status = await client.telephonyProvider.getPurchaseStatus(purchaseId);
 
-if (status.status === PhonePurchaseStatus.PROCESSING) {
+if (status.status === PhonePurchaseStatus.PENDING) {
   console.log('Purchase still processing, please wait...');
 } else if (status.status === PhonePurchaseStatus.COMPLETED) {
   console.log('Purchase completed:', status.phoneNumber);
@@ -276,8 +293,10 @@ if (status.status === PhonePurchaseStatus.PROCESSING) {
 
 **Error:**
 ```
-WiilValidationError: Phone number must be in E.164 format
+WiilValidationError: Request validation failed
 ```
+
+`error.details` contains the Zod issue for `phoneNumber` with the message `Invalid phone number format`.
 
 **Solution:**
 Ensure phone numbers are in E.164 format (+1XXXXXXXXXX for US numbers):
@@ -285,7 +304,7 @@ Ensure phone numbers are in E.164 format (+1XXXXXXXXXX for US numbers):
 ```typescript
 // Always use the phoneNumber value returned from getPhoneNumbers()
 const numbers = await client.telephonyProvider.getPhoneNumbers();
-const phoneNumber = numbers[0].phoneNumber; // Already in correct format
+const phoneNumber = numbers.data[0].phoneNumber; // Already in correct format
 
 const purchase = await client.telephonyProvider.purchase({
   phoneNumber: phoneNumber,  // Use as-is

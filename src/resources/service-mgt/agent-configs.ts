@@ -7,7 +7,9 @@ import {
   AgentConfiguration,
   AgentGraph,
   CreateAgentConfiguration,
+  CreateAgentConfigurationSchema,
   UpdateAgentConfiguration,
+  UpdateAgentConfigurationSchema,
   PaginatedResultType,
   PaginationRequest,
 } from 'wiil-core-js';
@@ -27,30 +29,34 @@ import { HttpClient } from '../../client/HttpClient';
  * const client = new WiilClient({ apiKey: 'your-api-key' });
  *
  * // Create a new agent configuration
- * const agentConfig = await client.agents.create({
- *   name: 'Customer Service Agent',
- *   description: 'AI agent for customer support',
- *   modelId: 'gpt-4',
- *   temperature: 0.7
+ * const agentConfig = await client.agentConfigs.create({
+ *   name: 'Sarah',
+ *   modelId: 'model_123',
+ *   instructionConfigurationId: 'instr_123',
+ *   defaultFunctionState: LLMType.MULTI_MODE,
+ *   usesWiilSupportModel: true,
+ *   isDefault: false,
+ *   useCustomModel: false,
+ *   assistantType: AssistantType.GENERAL
  * });
  *
  * // Get an agent configuration by ID
- * const agent = await client.agents.get('agent_123');
+ * const agent = await client.agentConfigs.get('agent_123');
  *
  * // Update an agent configuration
- * const updated = await client.agents.update({
+ * const updated = await client.agentConfigs.update({
  *   id: 'agent_123',
- *   temperature: 0.8
+ *   name: 'Alex'
  * });
  *
  * // List all agent configurations
- * const agents = await client.agents.list({
+ * const agents = await client.agentConfigs.list({
  *   page: 1,
  *   pageSize: 20
  * });
  *
  * // Delete an agent configuration
- * await client.agents.delete('agent_123');
+ * await client.agentConfigs.delete('agent_123');
  * ```
  */
 export class AgentConfigurationsResource {
@@ -80,12 +86,15 @@ export class AgentConfigurationsResource {
    *
    * @example
    * ```typescript
-   * const agentConfig = await client.agents.create({
-   *   name: 'Sales Assistant',
-   *   description: 'AI agent for sales inquiries',
-   *   modelId: 'gpt-4-turbo',
-   *   temperature: 0.7,
-   *   systemPrompt: 'You are a helpful sales assistant...'
+   * const agentConfig = await client.agentConfigs.create({
+   *   name: 'James',
+   *   modelId: 'model_123',
+   *   instructionConfigurationId: 'instr_sales',
+   *   defaultFunctionState: LLMType.TEXT_PROCESSING,
+   *   usesWiilSupportModel: true,
+   *   isDefault: false,
+   *   useCustomModel: false,
+   *   assistantType: AssistantType.WEB
    * });
    * console.log('Created agent:', agentConfig.id);
    * ```
@@ -93,7 +102,8 @@ export class AgentConfigurationsResource {
   public async create(data: CreateAgentConfiguration): Promise<AgentConfiguration> {
     return this.http.post<CreateAgentConfiguration, AgentConfiguration>(
       this.resource_path,
-      data
+      data,
+      CreateAgentConfigurationSchema
     );
   }
 
@@ -108,7 +118,7 @@ export class AgentConfigurationsResource {
    *
    * @example
    * ```typescript
-   * const agentConfig = await client.agents.get('agent_123');
+   * const agentConfig = await client.agentConfigs.get('agent_123');
    * console.log('Agent:', agentConfig.name);
    * console.log('Model:', agentConfig.modelId);
    * ```
@@ -129,9 +139,9 @@ export class AgentConfigurationsResource {
    *
    * @example
    * ```typescript
-   * const graph = await client.agents.getGraph('agent_123');
+   * const graph = await client.agentConfigs.getGraph('agent_123');
    * console.log('Agent:', graph.agent.name);
-   * console.log('Instruction:', graph.instruction?.name);
+   * console.log('Instruction:', graph.instruction?.instructionName);
    * console.log('Knowledge sources:', graph.knowledgeSources.length);
    * console.log('Deployments:', graph.deployments.length);
    * ```
@@ -150,12 +160,15 @@ export class AgentConfigurationsResource {
    * @throws {@link WiilAPIError} - When the agent configuration is not found or API returns an error
    * @throws {@link WiilNetworkError} - When network communication fails
    *
+   * @remarks
+   * The assistant type is set at creation and cannot be changed by an update.
+   *
    * @example
    * ```typescript
-   * const updated = await client.agents.update({
+   * const updated = await client.agentConfigs.update({
    *   id: 'agent_123',
-   *   temperature: 0.8,
-   *   systemPrompt: 'Updated system prompt...'
+   *   name: 'Alex',
+   *   supportLanguages: ['en-US', 'es-US']
    * });
    * console.log('Updated agent:', updated.name);
    * ```
@@ -163,7 +176,8 @@ export class AgentConfigurationsResource {
   public async update(data: UpdateAgentConfiguration): Promise<AgentConfiguration> {
     return this.http.patch<UpdateAgentConfiguration, AgentConfiguration>(
       this.resource_path,
-      data
+      data,
+      UpdateAgentConfigurationSchema
     );
   }
 
@@ -183,7 +197,7 @@ export class AgentConfigurationsResource {
    *
    * @example
    * ```typescript
-   * const deleted = await client.agents.delete('agent_123');
+   * const deleted = await client.agentConfigs.delete('agent_123');
    * if (deleted) {
    *   console.log('Agent configuration deleted successfully');
    * }
@@ -205,14 +219,12 @@ export class AgentConfigurationsResource {
    * @example
    * ```typescript
    * // List first page with default page size
-   * const result = await client.agents.list();
+   * const result = await client.agentConfigs.list();
    *
    * // List with custom pagination
-   * const page2 = await client.agents.list({
+   * const page2 = await client.agentConfigs.list({
    *   page: 2,
-   *   pageSize: 50,
-   *   sortBy: 'name',
-   *   sortDirection: 'desc'
+   *   pageSize: 50
    * });
    *
    * console.log(`Found ${page2.meta.totalCount} agent configurations`);

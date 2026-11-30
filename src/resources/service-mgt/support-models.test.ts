@@ -5,7 +5,7 @@
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import nock from 'nock';
 import { WiilClient } from '../../client/WiilClient';
-import { WiilSupportModel, LLMType, SupportedProprietor } from 'wiil-core-js';
+import { WiilSupportModel, PaginatedResultType, LLMType, SupportedProprietor } from 'wiil-core-js';
 import { WiilAPIError } from '../../errors/WiilError';
 
 const BASE_URL = 'https://api.wiil.io/v1';
@@ -110,20 +110,33 @@ describe('SupportModelsResource', () => {
         },
       ];
 
+      const mockResponse: PaginatedResultType<WiilSupportModel> = {
+        data: mockModels,
+        meta: {
+          page: 1,
+          pageSize: 20,
+          totalCount: 2,
+          totalPages: 1,
+          hasNextPage: false,
+          hasPreviousPage: false,
+        },
+      };
+
       nock(BASE_URL)
         .get('/support-models')
         .matchHeader('X-Wiil-Api-Key', API_KEY)
         .reply(200, {
           success: true,
-          data: mockModels,
+          data: mockResponse,
           metadata: { timestamp: Date.now(), version: 'v1' },
         });
 
       const result = await client.supportModels.list();
 
-      expect(result).toHaveLength(2);
-      expect(result[0].name).toBe('GPT-4 Turbo');
-      expect(result[1].name).toBe('Claude Sonnet 4');
+      expect(result.data).toHaveLength(2);
+      expect(result.meta.totalCount).toBe(2);
+      expect(result.data[0].name).toBe('GPT-4 Turbo');
+      expect(result.data[1].name).toBe('Claude Sonnet 4');
     });
   });
 
@@ -331,70 +344,9 @@ describe('SupportModelsResource', () => {
     });
   });
 
-  describe('getDefaultTranslationSTT', () => {
-    it('should retrieve the default translation STT model', async () => {
-      const mockResponse: WiilSupportModel = {
-        modelId: 'model_trans_stt',
-        name: 'Translation STT Model',
-        provider_model_id: 'translation-stt-1',
-        proprietor: SupportedProprietor.DEEPGRAM,
-        description: 'Deepgram translation-optimized speech-to-text model',
-        type: LLMType.STT,
-        discontinued: false,
-        supportedVoices: null,
-        supportLanguages: [
-          { languageId: 'en-us', name: 'English (United States)', code: 'en-US', isDefault: true, isExperimental: false },
-          { languageId: 'es-es', name: 'Spanish (Spain)', code: 'es-ES', isDefault: false, isExperimental: false },
-          { languageId: 'fr-fr', name: 'French (France)', code: 'fr-FR', isDefault: false, isExperimental: false },
-        ],
-      };
-
-      nock(BASE_URL)
-        .get('/support-models/defaults/translation-stt')
-        .matchHeader('X-Wiil-Api-Key', API_KEY)
-        .reply(200, {
-          success: true,
-          data: mockResponse,
-          metadata: { timestamp: Date.now(), version: 'v1' },
-        });
-
-      const result = await client.supportModels.getDefaultTranslationSTT();
-
-      expect(result?.modelId).toBe('model_trans_stt');
-    });
-  });
-
-  describe('getDefaultTranslationTTS', () => {
-    it('should retrieve the default translation TTS model', async () => {
-      const mockResponse: WiilSupportModel = {
-        modelId: 'model_trans_tts',
-        name: 'Translation TTS Model',
-        provider_model_id: 'translation-tts-1',
-        proprietor: SupportedProprietor.ELEVENLABS,
-        description: 'ElevenLabs translation-optimized text-to-speech model',
-        type: LLMType.TTS,
-        discontinued: false,
-        supportedVoices: null,
-        supportLanguages: [
-          { languageId: 'en-us', name: 'English (United States)', code: 'en-US', isDefault: true, isExperimental: false },
-          { languageId: 'es-es', name: 'Spanish (Spain)', code: 'es-ES', isDefault: false, isExperimental: false },
-          { languageId: 'fr-fr', name: 'French (France)', code: 'fr-FR', isDefault: false, isExperimental: false },
-        ],
-      };
-
-      nock(BASE_URL)
-        .get('/support-models/defaults/translation-tts')
-        .matchHeader('X-Wiil-Api-Key', API_KEY)
-        .reply(200, {
-          success: true,
-          data: mockResponse,
-          metadata: { timestamp: Date.now(), version: 'v1' },
-        });
-
-      const result = await client.supportModels.getDefaultTranslationTTS();
-
-      expect(result?.modelId).toBe('model_trans_tts');
-    });
+  it('should not expose translation model defaults', () => {
+    expect('getDefaultTranslationSTT' in client.supportModels).toBe(false);
+    expect('getDefaultTranslationTTS' in client.supportModels).toBe(false);
   });
 
   describe('getByTypeAndProprietor', () => {
@@ -414,7 +366,7 @@ describe('SupportModelsResource', () => {
       };
 
       nock(BASE_URL)
-        .get('/support-models/lookup/type-proprietor/TEXT_PROCESSING/Anthropic')
+        .get('/support-models/lookup/type-proprietor/text/Anthropic')
         .matchHeader('X-Wiil-Api-Key', API_KEY)
         .reply(200, {
           success: true,
@@ -422,7 +374,10 @@ describe('SupportModelsResource', () => {
           metadata: { timestamp: Date.now(), version: 'v1' },
         });
 
-      const result = await client.supportModels.getByTypeAndProprietor('TEXT_PROCESSING', 'Anthropic');
+      const result = await client.supportModels.getByTypeAndProprietor(
+        LLMType.TEXT_PROCESSING,
+        SupportedProprietor.ANTHROPIC
+      );
 
       expect(result?.proprietor).toBe(SupportedProprietor.ANTHROPIC);
     });

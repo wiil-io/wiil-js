@@ -156,7 +156,7 @@ describe('RentalAssignmentsResource', () => {
       };
 
       nock(BASE_URL)
-        .get('/rental-assignments/by-rental-instance/ri_789')
+        .get('/rental-assignments/by-rental/ri_789')
         .matchHeader('X-Wiil-Api-Key', API_KEY)
         .reply(200, {
           success: true,
@@ -171,39 +171,23 @@ describe('RentalAssignmentsResource', () => {
     });
   });
 
-  describe('getByStatus', () => {
-    it('should retrieve rental assignments by status', async () => {
-      const mockAssignments: RentalAssignment[] = [
-        {
-          id: 'rna_123',
-          locationId: 'loc_123',
-          reservationId: 'res_456',
-          rentalInstanceId: 'ri_789',
-          slotStart: Date.now(),
-          slotEnd: Date.now() + 86400000,
-          assignmentType: RentalAssignmentType.SOFT,
-          status: RentalAssignmentStatus.ASSIGNED,
-          assignedAt: Date.now(),
-          createdAt: Date.now(),
-          updatedAt: Date.now(),
-        },
-      ];
-
+  describe('getActive', () => {
+    it('should retrieve rental assignments active within a time range', async () => {
       const mockResponse: PaginatedResultType<RentalAssignment> = {
-        data: mockAssignments,
+        data: [],
         meta: {
           page: 1,
           pageSize: 20,
-          totalCount: 1,
-          totalPages: 1,
+          totalCount: 0,
+          totalPages: 0,
           hasNextPage: false,
           hasPreviousPage: false,
         },
       };
 
       nock(BASE_URL)
-        .get('/rental-assignments/by-status')
-        .query({ status: RentalAssignmentStatus.ASSIGNED })
+        .get('/rental-assignments/active')
+        .query({ startAt: '1767225600000', endAt: '1767312000000', locationId: 'loc_123' })
         .matchHeader('X-Wiil-Api-Key', API_KEY)
         .reply(200, {
           success: true,
@@ -211,64 +195,28 @@ describe('RentalAssignmentsResource', () => {
           metadata: { timestamp: Date.now(), version: 'v1' },
         });
 
-      const result = await client.rentalAssignments.getByStatus(RentalAssignmentStatus.ASSIGNED);
+      const result = await client.rentalAssignments.getActive(1767225600000, 1767312000000, 'loc_123');
 
-      expect(result.data).toHaveLength(1);
-      expect(result.data[0].status).toBe(RentalAssignmentStatus.ASSIGNED);
+      expect(result.data).toHaveLength(0);
     });
-  });
 
-  describe('getWithDamage', () => {
-    it('should retrieve rental assignments with damage reported', async () => {
-      const mockAssignments: RentalAssignment[] = [
-        {
-          id: 'rna_123',
-          locationId: 'loc_123',
-          reservationId: 'res_456',
-          rentalInstanceId: 'ri_789',
-          slotStart: Date.now(),
-          slotEnd: Date.now() + 86400000,
-          assignmentType: RentalAssignmentType.HARD,
-          status: RentalAssignmentStatus.RELEASED,
-          assignedAt: Date.now(),
-          releasedAt: Date.now(),
-          conditionAtReturn: {
-            recordedAt: Date.now(),
-            recordedBy: 'user_456',
-            notes: 'Scratch on bumper',
-            damageReported: true,
-          },
-          createdAt: Date.now(),
-          updatedAt: Date.now(),
-        },
-      ];
-
-      const mockResponse: PaginatedResultType<RentalAssignment> = {
-        data: mockAssignments,
-        meta: {
-          page: 1,
-          pageSize: 20,
-          totalCount: 1,
-          totalPages: 1,
-          hasNextPage: false,
-          hasPreviousPage: false,
-        },
-      };
-
+    it('should omit the location filter when not provided', async () => {
       nock(BASE_URL)
-        .get('/rental-assignments/with-damage')
-        .query({ damageReported: 'true' })
+        .get('/rental-assignments/active')
+        .query({ startAt: '1767225600000', endAt: '1767312000000' })
         .matchHeader('X-Wiil-Api-Key', API_KEY)
         .reply(200, {
           success: true,
-          data: mockResponse,
+          data: {
+            data: [],
+            meta: { page: 1, pageSize: 20, totalCount: 0, totalPages: 0, hasNextPage: false, hasPreviousPage: false },
+          },
           metadata: { timestamp: Date.now(), version: 'v1' },
         });
 
-      const result = await client.rentalAssignments.getWithDamage();
+      const result = await client.rentalAssignments.getActive(1767225600000, 1767312000000);
 
-      expect(result.data).toHaveLength(1);
-      expect(result.data[0].conditionAtReturn?.damageReported).toBe(true);
+      expect(result.meta.totalCount).toBe(0);
     });
   });
 

@@ -40,19 +40,19 @@ const category = await client.products.createCategory({
   isDefault: false,
 });
 
-// 2. Create a product with required variants
+// 2. Create a product with required variants (SKUs live on the variants)
 const product = await client.products.create({
   categoryId: category.id,
   name: 'Wireless Mouse',
   description: 'Ergonomic wireless mouse with 6 buttons',
   price: 29.99,
-  sku: 'WM-2024-BLK',
   trackInventory: true,
   isActive: true,
   isAlcoholic: false,
   variants: [
     {
       axisValues: {},
+      sku: 'WM-2024-BLK',
       price: 29.99,
       isDefault: true,
       isActive: true,
@@ -61,14 +61,16 @@ const product = await client.products.create({
 });
 
 // 3. Create an order (requires variantId)
+const variant = product.variants[0];
 const order = await client.productOrders.create({
   customerId: 'cust_123',
   orderDate: Date.now(),
   items: [
     {
       productId: product.id,
-      variantId: product.variants[0].id,
+      variantId: variant.id,
       itemName: product.name,
+      sku: variant.sku,
       quantity: 2,
       unitPrice: 29.99,
       totalPrice: 59.98,
@@ -152,7 +154,7 @@ console.log(`Created ${result.data.length} categories`);
 
 ## Products
 
-Products **require at least one variant** for pricing.
+Products **require at least one variant**. The product carries a base `price`; each variant may set its own `price` (variants without one inherit the product's). SKU, barcode and stock live on each variant; the product only has an optional `skuPattern` and `barcodeFormat`. `create` and `createBatch` return the product with its `variants` and a computed `priceRange`.
 
 ### Create Product
 
@@ -162,14 +164,15 @@ const product = await client.products.create({
   name: 'Wireless Headphones',
   description: 'Premium noise-canceling wireless headphones',
   price: 199.99,
-  sku: 'WH-2024-BLK',
   trackInventory: true,
   isActive: true,
   isAlcoholic: false,
   variants: [
     {
       axisValues: {},
+      sku: 'WH-2024-BLK',
       price: 199.99,
+      stockQuantity: 25,
       isDefault: true,
       isActive: true,
     },
@@ -177,36 +180,49 @@ const product = await client.products.create({
 });
 
 console.log(`Product Created: ${product.id}`);
-console.log(`Variant ID: ${product.variants[0].id}`);
+console.log(`Variant ID: ${product.variants[0].id} (SKU ${product.variants[0].sku})`);
 ```
 
 ### Create Product with Multiple Variants
 
+`axisValues` maps a variant axis ID to one of that axis's value IDs. Create the axes first (see [Variant Axes](#variant-axes)), bind them to the product with `axisBindings` (accepted only at creation), then select a value per axis on each variant.
+
 ```typescript
+// IDs of axes created with client.productVariantAxes.create (see Variant Axes)
+const SIZE_AXIS_ID = 'axis_size';   // values: 'sm', 'md', 'lg'
+const COLOR_AXIS_ID = 'axis_color'; // values: 'black', 'white'
+
 const tshirt = await client.products.create({
   categoryId: 'category_apparel',
   name: 'Classic T-Shirt',
   description: 'Comfortable cotton t-shirt',
   price: 24.99,
-  sku: 'TS-CLASSIC',
+  skuPattern: 'TS-{size}-{color}',
   trackInventory: true,
   isActive: true,
   isAlcoholic: false,
+  axisBindings: [
+    { axisId: SIZE_AXIS_ID, displayOrder: 0 },
+    { axisId: COLOR_AXIS_ID, displayOrder: 1 },
+  ],
   variants: [
     {
-      axisValues: { Size: 'Small', Color: 'Black' },
+      axisValues: { [SIZE_AXIS_ID]: 'sm', [COLOR_AXIS_ID]: 'black' },
+      sku: 'TS-SM-BLK',
       price: 24.99,
       isDefault: true,
       isActive: true,
     },
     {
-      axisValues: { Size: 'Medium', Color: 'Black' },
+      axisValues: { [SIZE_AXIS_ID]: 'md', [COLOR_AXIS_ID]: 'black' },
+      sku: 'TS-MD-BLK',
       price: 24.99,
       isDefault: false,
       isActive: true,
     },
     {
-      axisValues: { Size: 'Large', Color: 'Black' },
+      axisValues: { [SIZE_AXIS_ID]: 'lg', [COLOR_AXIS_ID]: 'black' },
+      sku: 'TS-LG-BLK',
       price: 26.99,
       isDefault: false,
       isActive: true,
@@ -215,16 +231,25 @@ const tshirt = await client.products.create({
 });
 
 console.log(`Created product with ${tshirt.variants.length} variants`);
+if (tshirt.priceRange) {
+  console.log(`Price range: $${tshirt.priceRange.min} - $${tshirt.priceRange.max}`);
+}
 ```
 
 ### Get Product
+
+`get` returns the product without its variants; fetch variants through `client.productVariants`.
 
 ```typescript
 const product = await client.products.get('product_123');
 
 console.log(`Product: ${product.name}`);
-console.log(`Price: $${product.price}`);
-console.log(`Variants: ${product.variants?.length}`);
+console.log(`Base price: $${product.price}`);
+
+const defaultVariant = await client.productVariants.getDefault(product.id);
+if (defaultVariant) {
+  console.log(`Default variant: ${defaultVariant.sku} - $${defaultVariant.price ?? product.price}`);
+}
 ```
 
 ### List Products
@@ -262,40 +287,42 @@ const result = await client.products.createBatch([
     name: 'Wireless Mouse',
     description: 'Ergonomic wireless mouse',
     price: 29.99,
-    sku: 'WM-001',
     trackInventory: true,
     isActive: true,
     isAlcoholic: false,
-    variants: [{ axisValues: {}, price: 29.99, isDefault: true, isActive: true }],
+    variants: [{ axisValues: {}, sku: 'WM-001', price: 29.99, isDefault: true, isActive: true }],
   },
   {
     categoryId: 'cat_accessories',
     name: 'Mechanical Keyboard',
     description: 'RGB backlit mechanical keyboard',
     price: 89.99,
-    sku: 'KB-001',
     trackInventory: true,
     isActive: true,
     isAlcoholic: false,
-    variants: [{ axisValues: {}, price: 89.99, isDefault: true, isActive: true }],
+    variants: [{ axisValues: {}, sku: 'KB-001', price: 89.99, isDefault: true, isActive: true }],
   },
 ]);
 
 console.log(`Created ${result.data.length} products`);
+result.data.forEach(p => console.log(`- ${p.name}: ${p.variants.length} variant(s)`));
 ```
 
 ---
 
 ## Product Variants
 
-Manage product variations separately.
+Manage product variations separately. Each variant carries its own `sku`, and `axisValues` maps axis IDs to value IDs.
 
 ### Create Variant
 
 ```typescript
+const SIZE_AXIS_ID = 'axis_size';
+const COLOR_AXIS_ID = 'axis_color';
+
 const variant = await client.productVariants.create({
   productId: 'product_123',
-  axisValues: { Size: 'Extra Large', Color: 'Blue' },
+  axisValues: { [SIZE_AXIS_ID]: 'xl', [COLOR_AXIS_ID]: 'blue' },
   sku: 'TS-XL-BL',
   price: 29.99,
   isDefault: false,
@@ -311,7 +338,7 @@ console.log(`Variant Created: ${variant.id}`);
 const variant = await client.productVariants.get('variant_123');
 
 console.log(`Variant: ${variant.sku} - $${variant.price}`);
-console.log(`Axis Values: ${JSON.stringify(variant.axisValues)}`);
+console.log(`Axis Values: ${JSON.stringify(variant.axisValues)}`); // { axisId: valueId }
 ```
 
 ### Get Variant by SKU
@@ -356,10 +383,13 @@ console.log('Variant deleted');
 ### Batch Create Variants
 
 ```typescript
+const SIZE_AXIS_ID = 'axis_size';
+const COLOR_AXIS_ID = 'axis_color';
+
 const result = await client.productVariants.createBatch([
   {
     productId: 'product_123',
-    axisValues: { Size: 'Medium', Color: 'Red' },
+    axisValues: { [SIZE_AXIS_ID]: 'md', [COLOR_AXIS_ID]: 'red' },
     sku: 'TS-MD-RD',
     price: 24.99,
     isDefault: false,
@@ -367,8 +397,8 @@ const result = await client.productVariants.createBatch([
   },
   {
     productId: 'product_123',
-    axisValues: { Size: 'Large', Color: 'Green' },
-    sku: 'TS-LG-GN',
+    axisValues: { [SIZE_AXIS_ID]: 'lg', [COLOR_AXIS_ID]: 'white' },
+    sku: 'TS-LG-WH',
     price: 26.99,
     isDefault: false,
     isActive: true,
@@ -382,7 +412,7 @@ console.log(`Created ${result.data.length} variants`);
 
 ## Variant Axes
 
-Define the axes for product variations (Size, Color, Material, etc.).
+Define the axes for product variations (Size, Color, Material, etc.). Axes are organization-level; you supply each value's `id`, and the server assigns the axis `id`. A variant's `axisValues` uses `{ [axis.id]: value.id }`.
 
 ### Create Axis
 
@@ -577,13 +607,24 @@ console.log(`Updated total: $${updated.pricing.total}`);
 ```typescript
 import { OrderStatus } from 'wiil-core-js';
 
-const updated = await client.productOrders.updateStatus('order_123', {
+// Takes a single object; `id` identifies the order
+const updated = await client.productOrders.updateStatus({
   id: 'order_123',
   status: OrderStatus.CONFIRMED,
 });
 
 console.log(`Status: ${updated.status}`);
+
+// When the order ships, add the shipped date and tracking number
+await client.productOrders.updateStatus({
+  id: 'order_123',
+  status: OrderStatus.SHIPPED,
+  shippedDate: Date.now(),
+  trackingNumber: '1Z999AA10123456784',
+});
 ```
+
+`updateStatus` accepts `id` and `status` (required) plus optional `shippedDate`, `deliveredDate` and `trackingNumber`. Shipped and delivered dates are set only through `updateStatus`, not on create.
 
 ### Cancel Order
 
@@ -615,6 +656,7 @@ import { OrderStatus } from 'wiil-core-js';
 // OrderStatus.CONFIRMED      - 'confirmed'
 // OrderStatus.PREPARING      - 'preparing'
 // OrderStatus.READY          - 'ready'
+// OrderStatus.SHIPPED        - 'shipped'
 // OrderStatus.OUT_FOR_DELIVERY - 'out_for_delivery'
 // OrderStatus.COMPLETED      - 'completed'
 // OrderStatus.CANCELLED      - 'cancelled'
@@ -626,8 +668,10 @@ import { OrderStatus } from 'wiil-core-js';
 ```typescript
 import { VariantAxisType } from 'wiil-core-js';
 
-// VariantAxisType.TEXT   - Text-based values (Size: Small, Medium, Large)
-// VariantAxisType.SWATCH - Color swatches with hex codes
+// VariantAxisType.TEXT    - 'text'    Text labels (Size: Small, Medium, Large)
+// VariantAxisType.SWATCH  - 'swatch'  Color swatches (value.swatchColor, e.g. '#FF0000')
+// VariantAxisType.IMAGE   - 'image'   Image per value (value.imageId)
+// VariantAxisType.NUMERIC - 'numeric' Numeric values (value.numericValue, e.g. 32)
 ```
 
 ---
@@ -688,13 +732,13 @@ async function setupElectronicsStore() {
     name: 'Pro Laptop 15"',
     description: '15-inch laptop with 16GB RAM',
     price: 1299.99,
-    sku: 'LT-PRO-15',
     trackInventory: true,
     isActive: true,
     isAlcoholic: false,
+    axisBindings: [{ axisId: colorAxis.id, displayOrder: 0 }],
     variants: [
-      { axisValues: { Color: 'Black' }, price: 1299.99, isDefault: true, isActive: true },
-      { axisValues: { Color: 'Silver' }, price: 1349.99, isDefault: false, isActive: true },
+      { axisValues: { [colorAxis.id]: 'black' }, sku: 'LT-PRO-15-BLK', price: 1299.99, isDefault: true, isActive: true },
+      { axisValues: { [colorAxis.id]: 'silver' }, sku: 'LT-PRO-15-SLV', price: 1349.99, isDefault: false, isActive: true },
     ],
   });
 
@@ -703,42 +747,49 @@ async function setupElectronicsStore() {
     name: 'Wireless Mouse',
     description: 'Ergonomic wireless mouse',
     price: 29.99,
-    sku: 'MS-WL',
     trackInventory: true,
     isActive: true,
     isAlcoholic: false,
     variants: [
-      { axisValues: {}, price: 29.99, isDefault: true, isActive: true },
+      { axisValues: {}, sku: 'MS-WL', price: 29.99, isDefault: true, isActive: true },
     ],
   });
   console.log('Products created');
 
-  // 5. Create order
+  // 5. Create order (unit prices from the variants, falling back to the product price)
   console.log('\nCreating order...');
+  const laptopBlack = laptop.variants[0];
+  const mouseDefault = mouse.variants[0];
+  const laptopPrice = laptopBlack.price ?? laptop.price;
+  const mousePrice = mouseDefault.price ?? mouse.price;
+  const subtotal = laptopPrice + mousePrice * 2;
+
   const order = await client.productOrders.create({
     customerId: customer.id,
     orderDate: Date.now(),
     items: [
       {
         productId: laptop.id,
-        variantId: laptop.variants[0].id,
+        variantId: laptopBlack.id,
         itemName: 'Pro Laptop 15" (Black)',
+        sku: laptopBlack.sku,
         quantity: 1,
-        unitPrice: 1299.99,
-        totalPrice: 1299.99,
+        unitPrice: laptopPrice,
+        totalPrice: laptopPrice,
       },
       {
         productId: mouse.id,
-        variantId: mouse.variants[0].id,
+        variantId: mouseDefault.id,
         itemName: 'Wireless Mouse',
+        sku: mouseDefault.sku,
         quantity: 2,
-        unitPrice: 29.99,
-        totalPrice: 59.98,
+        unitPrice: mousePrice,
+        totalPrice: mousePrice * 2,
       },
     ],
     pricing: {
-      subtotal: 1359.97,
-      total: 1359.97,
+      subtotal,
+      total: subtotal,
     },
   });
   console.log(`Order Created: ${order.id}`);
@@ -746,21 +797,24 @@ async function setupElectronicsStore() {
   // 6. Update order status through lifecycle
   console.log('\nProcessing order...');
 
-  await client.productOrders.updateStatus(order.id, {
+  await client.productOrders.updateStatus({
     id: order.id,
     status: OrderStatus.CONFIRMED,
   });
   console.log('Order confirmed');
 
-  await client.productOrders.updateStatus(order.id, {
+  await client.productOrders.updateStatus({
     id: order.id,
-    status: OrderStatus.PREPARING,
+    status: OrderStatus.SHIPPED,
+    shippedDate: Date.now(),
+    trackingNumber: '1Z999AA10123456784',
   });
-  console.log('Order preparing');
+  console.log('Order shipped');
 
-  await client.productOrders.updateStatus(order.id, {
+  await client.productOrders.updateStatus({
     id: order.id,
     status: OrderStatus.COMPLETED,
+    deliveredDate: Date.now(),
   });
   console.log('Order completed');
 
@@ -777,17 +831,16 @@ setupElectronicsStore().catch(console.error);
 ### 1. Always Include Variants
 
 ```typescript
-// Every product needs at least one variant
+// Every product needs at least one variant; the SKU goes on the variant
 const product = await client.products.create({
   categoryId: 'cat_123',
   name: 'Widget',
   price: 19.99,
-  sku: 'WGT-001',
   trackInventory: true,
   isActive: true,
   isAlcoholic: false,
   variants: [
-    { axisValues: {}, price: 19.99, isDefault: true, isActive: true },
+    { axisValues: {}, sku: 'WGT-001', price: 19.99, isDefault: true, isActive: true },
   ],
 });
 ```
@@ -795,28 +848,34 @@ const product = await client.products.create({
 ### 2. Use variantId in Orders
 
 ```typescript
-// Order items require variantId
+// Order items require variantId; a variant without a price uses the product price
+const variant = product.variants[0];
+const unitPrice = variant.price ?? product.price;
+
 const order = await client.productOrders.create({
   customerId: customer.id,
   orderDate: Date.now(),
   items: [
     {
       productId: product.id,
-      variantId: product.variants[0].id,  // Required
+      variantId: variant.id,  // Required
       itemName: product.name,
+      sku: variant.sku,
       quantity: 1,
-      unitPrice: product.price,
-      totalPrice: product.price,
+      unitPrice,
+      totalPrice: unitPrice,
     },
   ],
-  pricing: { subtotal: product.price, total: product.price },
+  pricing: { subtotal: unitPrice, total: unitPrice },
 });
 ```
 
 ### 3. Define Axes for Complex Products
 
 ```typescript
-// Create axes first, then reference in product variants
+import { VariantAxisType } from 'wiil-core-js';
+
+// Create axes first; you choose the value IDs, the server assigns the axis ID
 const sizeAxis = await client.productVariantAxes.create({
   name: 'Size',
   type: VariantAxisType.TEXT,
@@ -828,22 +887,27 @@ const sizeAxis = await client.productVariantAxes.create({
   isActive: true,
 });
 
-// Reference in product variants
+// Bind the axis to the product, then map axis ID -> value ID on each variant
 const product = await client.products.create({
-  // ...
+  categoryId: 'cat_apparel',
+  name: 'Hoodie',
+  price: 24.99,
+  axisBindings: [{ axisId: sizeAxis.id, displayOrder: 0 }],
   variants: [
-    { axisValues: { Size: 'Small' }, price: 24.99, isDefault: true, isActive: true },
-    { axisValues: { Size: 'Medium' }, price: 24.99, isDefault: false, isActive: true },
-    { axisValues: { Size: 'Large' }, price: 26.99, isDefault: false, isActive: true },
+    { axisValues: { [sizeAxis.id]: 'sm' }, sku: 'HD-SM', isDefault: true, isActive: true },
+    { axisValues: { [sizeAxis.id]: 'md' }, sku: 'HD-MD', isDefault: false, isActive: true },
+    { axisValues: { [sizeAxis.id]: 'lg' }, sku: 'HD-LG', price: 26.99, isDefault: false, isActive: true },
   ],
 });
+// Small and Medium inherit the product price (24.99); Large overrides it
 ```
 
 ### 4. Status Progression
 
 ```typescript
 // Follow the standard order lifecycle
-// pending → confirmed → preparing → ready → out_for_delivery → completed
+// pending → confirmed → preparing → ready → shipped / out_for_delivery → completed
+// Set shippedDate and trackingNumber when shipping, deliveredDate on completion
 ```
 
 ---
@@ -886,9 +950,9 @@ const order = await client.productOrders.create({
 
 **Problem**: Status update fails
 
-**Solution**: Include the id field in status update:
+**Solution**: Pass a single object with `id` and `status`:
 ```typescript
-await client.productOrders.updateStatus(orderId, {
+await client.productOrders.updateStatus({
   id: orderId,  // Required
   status: OrderStatus.CONFIRMED,
 });

@@ -130,7 +130,9 @@ if (source.content_size) {
   console.log('  Content Size:', `${(source.content_size / 1024).toFixed(2)} KB`);
 }
 
-console.log('  Created:', new Date(source.createdAt).toISOString());
+if (source.createdAt !== null) {  // null for legacy records
+  console.log('  Created:', new Date(source.createdAt).toISOString());
+}
 ```
 
 ## API Reference
@@ -142,8 +144,25 @@ const source = await client.knowledgeSources.createText({
   name: 'FAQ Document',           // Optional - server may auto-name
   content: 'Text content...',     // Required - min 1000 chars
   metadata: { key: 'value' },     // Optional
+  merge_strategy: 'merge',        // Optional - 'merge' (default) or 'overwrite'
 });
-// Returns: KnowledgeSource
+// Returns: KnowledgeSource (sourceType 'corpus')
+```
+
+### `createBusinessWebsite(data)` - Crawl a business website
+
+```typescript
+import { KnowledgeTypes } from 'wiil-core-js';
+
+const site = await client.knowledgeSources.createBusinessWebsite({
+  name: 'Company Website',                     // Required
+  sourceType: KnowledgeTypes.BUSINESS_WEBSITE, // Required - always 'business_website'
+  websiteUrl: 'https://example.com',           // Required - must include http:// or https://
+  crawlDepth: 2,                               // Optional - 1-5 (default: 2)
+  maxPages: 25,                                // Optional - 1-25 (default: 25)
+  merge_strategy: 'merge',                     // Optional - 'merge' (default) or 'overwrite'
+});
+// Returns: KnowledgeSource (sourceType 'business_website')
 ```
 
 ### `get(id)` - Get by ID
@@ -165,6 +184,8 @@ const result = await client.knowledgeSources.list({ page: 1, pageSize: 50 });
 Knowledge sources provide context for AI agents through instruction configurations:
 
 ```typescript
+import { BusinessSupportServices, KnowledgeBaseProcessingStatus } from 'wiil-core-js';
+
 // 1. Create a knowledge source
 const faqSource = await client.knowledgeSources.createText({
   name: 'Product FAQ',
@@ -185,11 +206,14 @@ console.log('Processing status:', faqSource.processingStatus);
 // 3. List all available knowledge sources
 const sources = await client.knowledgeSources.list();
 const completedSources = sources.data.filter(
-  s => s.processingStatus === 'completed'
+  s => s.processingStatus === KnowledgeBaseProcessingStatus.COMPLETED
 );
 
 // 4. Create instruction with knowledge sources
 const model = await client.supportModels.getDefaultMultiMode();
+if (!model) {
+  throw new Error('No default multi-mode model available');
+}
 
 const instruction = await client.instructionConfigs.create({
   instructionName: 'Knowledge-Enhanced Agent',
@@ -197,14 +221,14 @@ const instruction = await client.instructionConfigs.create({
   introductionMessage: 'Hello! I have access to our knowledge base.',
   instructions: 'Use the linked knowledge sources to answer questions accurately.',
   guardrails: 'Only provide information from verified knowledge sources.',
-  supportedServices: ['APPOINTMENT_MANAGEMENT'],
+  supportedServices: [BusinessSupportServices.APPOINTMENT_MANAGEMENT],
   knowledgeSourceIds: completedSources.map(s => s.id),
 });
 
 // 5. Create agent with the instruction
 const agent = await client.agentConfigs.create({
   name: 'KnowledgeBot',
-  modelId: model!.modelId,
+  modelId: model.modelId,
   instructionConfigurationId: instruction.id,
 });
 
@@ -328,7 +352,8 @@ knowledgeSourceWorkflow().catch(console.error);
 
 **Error:**
 ```
-WiilValidationError: Content must be at least 1000 characters
+WiilValidationError: Request validation failed
+// error.details: [{ path: ['content'], message: 'Content must be at least 1000 characters', ... }]
 ```
 
 **Solution:**
@@ -375,9 +400,11 @@ If a knowledge source has `processingStatus: 'failed'`, the content could not be
 - No encoding issues
 
 ```typescript
+import { KnowledgeBaseProcessingStatus } from 'wiil-core-js';
+
 const source = await client.knowledgeSources.get('ks_123');
 
-if (source.processingStatus === 'failed') {
+if (source.processingStatus === KnowledgeBaseProcessingStatus.FAILED) {
   console.log('Processing failed for:', source.name);
   // Create a new knowledge source with corrected content
 }

@@ -25,9 +25,45 @@ import {
   PaginationRequest,
 } from 'wiil-core-js';
 import { HttpClient } from '../../client/HttpClient';
-import { WiilValidationError } from '../../errors/WiilError';
 
-const BATCH_LIMIT = 50;
+/**
+ * Value accepted for a `{{placeholder}}` when rendering a template.
+ */
+export type TemplateRenderVariableValue = string | number | boolean | null;
+
+/**
+ * Content produced by rendering an outbound template for a customer.
+ *
+ * @remarks
+ * Email templates render `subject`, `bodyHtml`, and `bodyText`; SMS and
+ * WhatsApp templates render `body`.
+ */
+export interface RenderedOutboundTemplate {
+  /**
+   * Channel of the rendered template.
+   */
+  channel: OutboundTemplateChannel;
+
+  /**
+   * Rendered email subject (email templates).
+   */
+  subject?: string;
+
+  /**
+   * Rendered HTML body (email templates).
+   */
+  bodyHtml?: string;
+
+  /**
+   * Rendered plain text body (email templates).
+   */
+  bodyText?: string | null;
+
+  /**
+   * Rendered message body (SMS and WhatsApp templates).
+   */
+  body?: string;
+}
 
 /**
  * Resource class for managing outbound message templates in the WIIL Platform.
@@ -46,19 +82,23 @@ const BATCH_LIMIT = 50;
  * const emailTemplate = await client.outboundTemplates.createEmailTemplate({
  *   name: 'Welcome Email',
  *   code: 'welcome_email',
- *   channel: 'EMAIL',
+ *   channel: OutboundTemplateChannel.EMAIL,
+ *   isActive: true,
  *   subjectTemplate: 'Welcome, {{name}}!',
  *   bodyHtmlTemplate: '<h1>Hello {{name}}</h1><p>Welcome to our service.</p>',
- *   variables: [{ key: 'name', required: true }]
+ *   variables: [{ key: 'name', required: true }],
+ *   tags: ['onboarding']
  * });
  *
  * // Create an SMS template
  * const smsTemplate = await client.outboundTemplates.createSmsTemplate({
  *   name: 'Verification Code',
  *   code: 'verification_sms',
- *   channel: 'SMS',
+ *   channel: OutboundTemplateChannel.SMS,
+ *   isActive: true,
  *   bodyTemplate: 'Your verification code is {{code}}. Valid for 10 minutes.',
- *   variables: [{ key: 'code', required: true }]
+ *   variables: [{ key: 'code', required: true }],
+ *   tags: []
  * });
  * ```
  */
@@ -92,7 +132,9 @@ export class OutboundTemplatesResource {
    * const template = await client.outboundTemplates.createEmailTemplate({
    *   name: 'Order Confirmation',
    *   code: 'order_confirm',
-   *   channel: 'EMAIL',
+   *   channel: OutboundTemplateChannel.EMAIL,
+   *   isActive: true,
+   *   tags: [],
    *   subjectTemplate: 'Order #{{orderNumber}} Confirmed',
    *   bodyHtmlTemplate: '<h1>Thank you for your order!</h1>',
    *   variables: [{ key: 'orderNumber', required: true }]
@@ -122,7 +164,9 @@ export class OutboundTemplatesResource {
    * const template = await client.outboundTemplates.createSmsTemplate({
    *   name: 'Appointment Reminder',
    *   code: 'appt_reminder',
-   *   channel: 'SMS',
+   *   channel: OutboundTemplateChannel.SMS,
+   *   isActive: true,
+   *   tags: [],
    *   bodyTemplate: 'Reminder: Your appointment is on {{date}} at {{time}}.',
    *   variables: [
    *     { key: 'date', required: true },
@@ -154,7 +198,9 @@ export class OutboundTemplatesResource {
    * const template = await client.outboundTemplates.createWhatsappTemplate({
    *   name: 'Shipping Update',
    *   code: 'shipping_update',
-   *   channel: 'WHATSAPP',
+   *   channel: OutboundTemplateChannel.WHATSAPP,
+   *   isActive: true,
+   *   tags: [],
    *   bodyTemplate: 'Your order {{orderNumber}} has shipped! Track: {{trackingUrl}}',
    *   variables: [
    *     { key: 'orderNumber', required: true },
@@ -207,7 +253,7 @@ export class OutboundTemplatesResource {
    * ```
    */
   public async getByCode(code: string): Promise<OutboundTemplate> {
-    return this.http.get<OutboundTemplate>(`${this.resource_path}/by-code/${code}`);
+    return this.http.get<OutboundTemplate>(`${this.resource_path}/by-code/${encodeURIComponent(code)}`);
   }
 
   /**
@@ -222,7 +268,7 @@ export class OutboundTemplatesResource {
    *
    * @example
    * ```typescript
-   * const emailTemplates = await client.outboundTemplates.getByChannel('EMAIL');
+   * const emailTemplates = await client.outboundTemplates.getByChannel(OutboundTemplateChannel.EMAIL);
    * console.log(`Found ${emailTemplates.meta.totalCount} email templates`);
    * ```
    */
@@ -243,6 +289,9 @@ export class OutboundTemplatesResource {
   /**
    * Retrieves templates by tags.
    *
+   * @remarks
+   * The tags are sent as a single comma-separated `tags` query value.
+   *
    * @param tags - Array of tags to filter by
    * @param params - Optional pagination parameters
    * @returns Promise resolving to paginated list of templates
@@ -261,7 +310,7 @@ export class OutboundTemplatesResource {
     params?: Partial<PaginationRequest>
   ): Promise<PaginatedResultType<OutboundTemplate>> {
     const queryParams = new URLSearchParams();
-    tags.forEach(tag => queryParams.append('tags', tag));
+    queryParams.append('tags', tags.join(','));
 
     if (params?.page) queryParams.append('page', params.page.toString());
     if (params?.pageSize) queryParams.append('pageSize', params.pageSize.toString());
@@ -394,32 +443,40 @@ export class OutboundTemplatesResource {
   }
 
   /**
-   * Renders a template with provided variables.
+   * Renders a template for a customer.
    *
    * @param id - Template ID
-   * @param variables - Variable values for rendering
-   * @returns Promise resolving to rendered content
+   * @param customerId - Customer whose data resolves customer-scoped variables
+   * @param variables - Additional values for `{{placeholder}}` replacement
+   * @returns Promise resolving to the rendered content for the template's channel
    *
    * @throws {@link WiilAPIError} - When the template is not found or API returns an error
    * @throws {@link WiilNetworkError} - When network communication fails
    *
    * @example
    * ```typescript
-   * const rendered = await client.outboundTemplates.render('template_123', {
-   *   name: 'John Doe',
+   * const rendered = await client.outboundTemplates.render('template_123', 'customer_456', {
    *   orderNumber: '12345'
    * });
-   * console.log('Rendered content:', rendered);
+   * if (rendered.channel === OutboundTemplateChannel.EMAIL) {
+   *   console.log('Subject:', rendered.subject);
+   * } else {
+   *   console.log('Body:', rendered.body);
+   * }
    * ```
    */
   public async render(
     id: string,
-    variables: Record<string, string>
-  ): Promise<{ subject?: string; bodyHtml?: string; bodyText?: string; body?: string }> {
+    customerId: string,
+    variables?: Record<string, TemplateRenderVariableValue>
+  ): Promise<RenderedOutboundTemplate> {
     return this.http.post<
-      { variables: Record<string, string> },
-      { subject?: string; bodyHtml?: string; bodyText?: string; body?: string }
-    >(`${this.resource_path}/${id}/render`, { variables });
+      { customerId: string; variables?: Record<string, TemplateRenderVariableValue> },
+      RenderedOutboundTemplate
+    >(
+      `${this.resource_path}/${id}/render`,
+      variables === undefined ? { customerId } : { customerId, variables }
+    );
   }
 
   /**

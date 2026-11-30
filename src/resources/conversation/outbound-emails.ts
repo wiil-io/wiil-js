@@ -9,14 +9,13 @@ import {
   CreateEmailRequestSchema,
   UpdateEmailRequest,
   UpdateEmailRequestSchema,
-  EmailRequestResult,
-  EmailRecord,
   EmailStatus,
   PaginatedResultType,
   PaginationRequest,
 } from 'wiil-core-js';
 import { HttpClient } from '../../client/HttpClient';
 import { WiilValidationError } from '../../errors/WiilError';
+import { OutboundBatchResult } from './batch-result';
 
 const BATCH_LIMIT = 50;
 
@@ -36,7 +35,8 @@ const BATCH_LIMIT = 50;
  * const email = await client.outboundEmails.create({
  *   to: [{ email: 'customer@example.com', name: 'Customer' }],
  *   subject: 'Order Confirmation',
- *   bodyHtml: '<h1>Thank you for your order!</h1>'
+ *   bodyHtml: '<h1>Thank you for your order!</h1>',
+ *   status: EmailStatus.PENDING
  * });
  *
  * // Schedule an email
@@ -44,7 +44,8 @@ const BATCH_LIMIT = 50;
  *   to: [{ email: 'customer@example.com' }],
  *   subject: 'Reminder',
  *   bodyHtml: '<p>Your appointment is tomorrow</p>',
- *   scheduledAt: Date.now() + 86400000 // 24 hours from now
+ *   scheduledAt: Date.now() + 86400000, // 24 hours from now
+ *   status: EmailStatus.PENDING
  * });
  * ```
  */
@@ -67,7 +68,7 @@ export class OutboundEmailsResource {
    * Creates a new outbound email request.
    *
    * @param data - Email request data
-   * @returns Promise resolving to the email request result
+   * @returns Promise resolving to the created email request
    *
    * @throws {@link WiilValidationError} - When input validation fails
    * @throws {@link WiilAPIError} - When the API returns an error
@@ -75,19 +76,20 @@ export class OutboundEmailsResource {
    *
    * @example
    * ```typescript
-   * const result = await client.outboundEmails.create({
+   * const email = await client.outboundEmails.create({
    *   to: [{ email: 'customer@example.com', name: 'John Doe' }],
    *   cc: [{ email: 'team@example.com' }],
    *   subject: 'Welcome to Our Service',
    *   bodyHtml: '<h1>Welcome!</h1><p>Thank you for signing up.</p>',
    *   bodyText: 'Welcome! Thank you for signing up.',
-   *   replyTo: 'support@example.com'
+   *   replyTo: 'support@example.com',
+   *   status: EmailStatus.PENDING
    * });
-   * console.log('Email sent:', result.request?.id);
+   * console.log('Email created:', email.id, email.status);
    * ```
    */
-  public async create(data: CreateEmailRequest): Promise<EmailRequestResult> {
-    return this.http.post<CreateEmailRequest, EmailRequestResult>(
+  public async create(data: CreateEmailRequest): Promise<EmailRequest> {
+    return this.http.post<CreateEmailRequest, EmailRequest>(
       this.resource_path,
       data,
       CreateEmailRequestSchema
@@ -126,7 +128,7 @@ export class OutboundEmailsResource {
    *
    * @example
    * ```typescript
-   * const pendingEmails = await client.outboundEmails.getByStatus('PENDING');
+   * const pendingEmails = await client.outboundEmails.getByStatus(EmailStatus.PENDING);
    * console.log(`Found ${pendingEmails.meta.totalCount} pending emails`);
    * ```
    */
@@ -176,41 +178,6 @@ export class OutboundEmailsResource {
   }
 
   /**
-   * Retrieves email requests scheduled within a date range.
-   *
-   * @param startDate - Range start timestamp
-   * @param endDate - Range end timestamp
-   * @param params - Optional pagination parameters
-   * @returns Promise resolving to paginated list of email requests
-   *
-   * @throws {@link WiilAPIError} - When the API returns an error
-   * @throws {@link WiilNetworkError} - When network communication fails
-   *
-   * @example
-   * ```typescript
-   * const tomorrow = Date.now() + 24 * 60 * 60 * 1000;
-   * const emails = await client.outboundEmails.getByDateRange(Date.now(), tomorrow);
-   * console.log(`Found ${emails.meta.totalCount} emails scheduled`);
-   * ```
-   */
-  public async getByDateRange(
-    startDate: number,
-    endDate: number,
-    params?: Partial<PaginationRequest>
-  ): Promise<PaginatedResultType<EmailRequest>> {
-    const queryParams = new URLSearchParams();
-    queryParams.append('startDate', startDate.toString());
-    queryParams.append('endDate', endDate.toString());
-
-    if (params?.page) queryParams.append('page', params.page.toString());
-    if (params?.pageSize) queryParams.append('pageSize', params.pageSize.toString());
-
-    const path = `${this.resource_path}/by-date-range?${queryParams.toString()}`;
-
-    return this.http.get<PaginatedResultType<EmailRequest>>(path);
-  }
-
-  /**
    * Updates an existing email request.
    *
    * @param data - Email request update data (must include id)
@@ -231,87 +198,10 @@ export class OutboundEmailsResource {
    */
   public async update(data: UpdateEmailRequest): Promise<EmailRequest> {
     return this.http.patch<UpdateEmailRequest, EmailRequest>(
-      this.resource_path,
+      `${this.resource_path}/${data.id}`,
       data,
       UpdateEmailRequestSchema
     );
-  }
-
-  /**
-   * Cancels an email request.
-   *
-   * @param id - Email request ID
-   * @param reason - Optional cancellation reason
-   * @returns Promise resolving to the cancelled email request
-   *
-   * @throws {@link WiilAPIError} - When the email request is not found or API returns an error
-   * @throws {@link WiilNetworkError} - When network communication fails
-   *
-   * @example
-   * ```typescript
-   * const cancelled = await client.outboundEmails.cancel('email_123', 'No longer needed');
-   * console.log('Email cancelled:', cancelled.id);
-   * ```
-   */
-  public async cancel(id: string, reason?: string): Promise<EmailRequest> {
-    return this.http.post<{ reason?: string }, EmailRequest>(
-      `${this.resource_path}/${id}/cancel`,
-      { reason }
-    );
-  }
-
-  /**
-   * Retries a failed email request.
-   *
-   * @param id - Email request ID
-   * @returns Promise resolving to the email request result
-   *
-   * @throws {@link WiilAPIError} - When the email request is not found or API returns an error
-   * @throws {@link WiilNetworkError} - When network communication fails
-   *
-   * @example
-   * ```typescript
-   * const result = await client.outboundEmails.retry('email_123');
-   * console.log('Retry initiated:', result.success);
-   * ```
-   */
-  public async retry(id: string): Promise<EmailRequestResult> {
-    return this.http.post<Record<string, never>, EmailRequestResult>(
-      `${this.resource_path}/${id}/retry`,
-      {}
-    );
-  }
-
-  /**
-   * Retrieves delivery records for an email request.
-   *
-   * @param id - Email request ID
-   * @param params - Optional pagination parameters
-   * @returns Promise resolving to paginated list of email records
-   *
-   * @throws {@link WiilAPIError} - When the email request is not found or API returns an error
-   * @throws {@link WiilNetworkError} - When network communication fails
-   *
-   * @example
-   * ```typescript
-   * const records = await client.outboundEmails.getRecords('email_123');
-   * records.data.forEach(record => {
-   *   console.log(`Delivery status: ${record.status} at ${record.sentAt}`);
-   * });
-   * ```
-   */
-  public async getRecords(
-    id: string,
-    params?: Partial<PaginationRequest>
-  ): Promise<PaginatedResultType<EmailRecord>> {
-    const queryParams = new URLSearchParams();
-
-    if (params?.page) queryParams.append('page', params.page.toString());
-    if (params?.pageSize) queryParams.append('pageSize', params.pageSize.toString());
-
-    const path = `${this.resource_path}/${id}/records${queryParams.toString() ? `?${queryParams.toString()}` : ''}`;
-
-    return this.http.get<PaginatedResultType<EmailRecord>>(path);
   }
 
   /**
@@ -369,8 +259,13 @@ export class OutboundEmailsResource {
   /**
    * Creates multiple email requests in a single batch request.
    *
+   * @remarks
+   * Each item is created independently: the result lists the created email
+   * requests and, for every item that could not be created, its index in
+   * `data` and the error.
+   *
    * @param data - Array of email request data (maximum 50 items)
-   * @returns Promise resolving to paginated result of created email requests
+   * @returns Promise resolving to the created email requests and per-item failures
    *
    * @throws {@link WiilValidationError} - When input validation fails or batch limit exceeded
    * @throws {@link WiilAPIError} - When the API returns an error
@@ -378,16 +273,16 @@ export class OutboundEmailsResource {
    *
    * @example
    * ```typescript
-   * const emails = await client.outboundEmails.createBatch([
-   *   { to: [{ email: 'user1@example.com' }], subject: 'Hello', bodyHtml: '<p>Hi!</p>' },
-   *   { to: [{ email: 'user2@example.com' }], subject: 'Hello', bodyHtml: '<p>Hi!</p>' }
+   * const result = await client.outboundEmails.createBatch([
+   *   { to: [{ email: 'user1@example.com' }], subject: 'Hello', bodyHtml: '<p>Hi!</p>', status: EmailStatus.PENDING },
+   *   { to: [{ email: 'user2@example.com' }], subject: 'Hello', bodyHtml: '<p>Hi!</p>', status: EmailStatus.PENDING }
    * ]);
-   * console.log(`Created ${emails.data.length} email requests`);
+   * console.log(`Created ${result.created.length} email requests, ${result.failed.length} failed`);
    * ```
    */
   public async createBatch(
     data: CreateEmailRequest[]
-  ): Promise<PaginatedResultType<EmailRequest>> {
+  ): Promise<OutboundBatchResult<EmailRequest>> {
     if (data.length > BATCH_LIMIT) {
       throw new WiilValidationError(
         `Batch size exceeds maximum limit of ${BATCH_LIMIT}`,
@@ -405,7 +300,7 @@ export class OutboundEmailsResource {
       }
     }
 
-    return this.http.post<CreateEmailRequest[], PaginatedResultType<EmailRequest>>(
+    return this.http.post<CreateEmailRequest[], OutboundBatchResult<EmailRequest>>(
       `${this.resource_path}/batch`,
       data
     );

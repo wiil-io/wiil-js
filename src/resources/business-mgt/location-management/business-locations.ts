@@ -9,7 +9,6 @@ import {
   CreateBusinessLocationSchema,
   UpdateBusinessLocation,
   UpdateBusinessLocationSchema,
-  BusinessLocationStatus,
   PaginatedResultType,
   PaginationRequest,
 } from 'wiil-core-js';
@@ -17,18 +16,6 @@ import { HttpClient } from '../../../client/HttpClient';
 import { WiilValidationError } from '../../../errors/WiilError';
 
 const BATCH_LIMIT = 50;
-
-/**
- * Filters for querying business locations.
- */
-export interface BusinessLocationFilters {
-  /** Filter by status */
-  status?: BusinessLocationStatus;
-  /** Filter by primary location */
-  isPrimary?: boolean;
-  /** Text search across name */
-  search?: string;
-}
 
 /**
  * Resource class for managing business locations in the WIIL Platform.
@@ -46,10 +33,12 @@ export interface BusinessLocationFilters {
  * // Create a new business location
  * const location = await client.businessLocations.create({
  *   name: 'Downtown Branch',
+ *   isPrimary: false,
+ *   isActive: true,
  *   timezone: 'America/New_York',
  *   businessHours: {
- *     monday: { open: '09:00', close: '17:00' },
- *     // ... other days
+ *     '1': { isOpen: true, startTime: '09:00', endTime: '17:00' },
+ *     // ... other days (0 = Sunday through 6 = Saturday)
  *   }
  * });
  *
@@ -60,7 +49,7 @@ export interface BusinessLocationFilters {
  * const updated = await client.businessLocations.update({
  *   id: 'location_123',
  *   name: 'Downtown Branch - Main',
- *   status: BusinessLocationStatus.ACTIVE
+ *   isActive: true
  * });
  *
  * // List all business locations
@@ -104,10 +93,11 @@ export class BusinessLocationsResource {
    *   name: 'Westside Store',
    *   timezone: 'America/Los_Angeles',
    *   isPrimary: false,
+   *   isActive: true,
    *   businessHours: {
-   *     monday: { open: '10:00', close: '20:00' },
-   *     tuesday: { open: '10:00', close: '20:00' },
-   *     // ... other days
+   *     '1': { isOpen: true, startTime: '10:00', endTime: '20:00' },
+   *     '2': { isOpen: true, startTime: '10:00', endTime: '20:00' },
+   *     // ... other days (0 = Sunday through 6 = Saturday)
    *   },
    *   address: {
    *     street: '123 Main St',
@@ -141,7 +131,7 @@ export class BusinessLocationsResource {
    * ```typescript
    * const location = await client.businessLocations.get('location_123');
    * console.log('Location:', location.name);
-   * console.log('Status:', location.status);
+   * console.log('Active:', location.isActive);
    * console.log('Primary:', location.isPrimary);
    * ```
    */
@@ -186,7 +176,7 @@ export class BusinessLocationsResource {
    *   id: 'location_123',
    *   name: 'Downtown Branch - Renovated',
    *   phoneNumber: '+1-555-123-4567',
-   *   status: BusinessLocationStatus.ACTIVE
+   *   isActive: true
    * });
    * console.log('Updated location:', updated.name);
    * ```
@@ -225,10 +215,9 @@ export class BusinessLocationsResource {
   }
 
   /**
-   * Lists business locations with optional pagination and filters.
+   * Lists business locations with optional pagination.
    *
    * @param params - Pagination parameters
-   * @param filters - Optional filters
    * @returns Promise resolving to paginated list of business locations
    *
    * @throws {@link WiilAPIError} - When the API returns an error
@@ -239,29 +228,22 @@ export class BusinessLocationsResource {
    * // List first page with default page size
    * const result = await client.businessLocations.list();
    *
-   * // List with custom pagination and filters
-   * const activeLocations = await client.businessLocations.list(
-   *   { page: 1, pageSize: 50 },
-   *   { status: BusinessLocationStatus.ACTIVE }
-   * );
+   * // List with custom pagination
+   * const locations = await client.businessLocations.list({ page: 1, pageSize: 50 });
    *
-   * console.log(`Found ${activeLocations.meta.totalCount} active locations`);
-   * activeLocations.data.forEach(location => {
+   * console.log(`Found ${locations.meta.totalCount} locations`);
+   * locations.data.forEach(location => {
    *   console.log(`- ${location.name} (${location.code})`);
    * });
    * ```
    */
   public async list(
-    params?: Partial<PaginationRequest>,
-    filters?: BusinessLocationFilters
+    params?: Partial<PaginationRequest>
   ): Promise<PaginatedResultType<BusinessLocation>> {
     const queryParams = new URLSearchParams();
 
     if (params?.page) queryParams.append('page', params.page.toString());
     if (params?.pageSize) queryParams.append('pageSize', params.pageSize.toString());
-    if (filters?.status) queryParams.append('status', filters.status);
-    if (filters?.isPrimary !== undefined) queryParams.append('isPrimary', filters.isPrimary.toString());
-    if (filters?.search) queryParams.append('search', filters.search);
 
     const path = `${this.resource_path}${queryParams.toString() ? `?${queryParams.toString()}` : ''}`;
 
@@ -269,7 +251,7 @@ export class BusinessLocationsResource {
   }
 
   /**
-   * Gets active business locations.
+   * Gets active business locations (`isActive` set).
    *
    * @param params - Optional pagination parameters
    * @returns Promise resolving to paginated list of active business locations
@@ -331,8 +313,8 @@ export class BusinessLocationsResource {
    * @example
    * ```typescript
    * const locations = await client.businessLocations.createBatch([
-   *   { name: 'North Store', timezone: 'America/Chicago', businessHours: {...} },
-   *   { name: 'South Store', timezone: 'America/Chicago', businessHours: {...} }
+   *   { name: 'North Store', isPrimary: false, isActive: true, timezone: 'America/Chicago', businessHours: {...} },
+   *   { name: 'South Store', isPrimary: false, isActive: true, timezone: 'America/Chicago', businessHours: {...} }
    * ]);
    * console.log(`Created ${locations.data.length} locations`);
    * ```

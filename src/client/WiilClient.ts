@@ -24,7 +24,6 @@ import {
   ProductsResource,
   ProductVariantsResource,
   ProductVariantAxesResource,
-  ProductAxisBindingsResource,
   ProductSetsResource,
   ProductPricingRulesResource,
   ReservationResourcesResource,
@@ -32,7 +31,11 @@ import {
   ResourceInstancesResource,
   TableReservationsResource,
   RoomReservationsResource,
+  RoomReservationGroupsResource,
+  RoomReservationOccupantsResource,
+  SeatingResource,
   RentalReservationsResource,
+  RoomRatePlansResource,
   ReservationSettingsResource,
   FloorPlansResource,
   FloorPlanSectionsResource,
@@ -50,6 +53,7 @@ import {
   AppointmentFieldConfigsResource,
   PropertyConfigResource,
   PropertyInquiryResource,
+  ServiceLocationConfigsResource,
 } from '../resources/business-mgt';
 import {
   AgentConfigurationsResource,
@@ -58,7 +62,6 @@ import {
   InstructionConfigurationsResource,
   PhoneConfigurationsResource,
   ProvisioningConfigurationsResource,
-  ConversationConfigurationsResource,
   KnowledgeSourcesResource,
   SupportModelsResource,
   TelephonyProviderResource,
@@ -178,6 +181,11 @@ export class WiilClient {
   public readonly businessServices: BusinessServicesResource;
 
   /**
+   * Service Location Configurations resource for location-specific business service overrides.
+   */
+  public readonly serviceLocationConfigs: ServiceLocationConfigsResource;
+
+  /**
    * Customers resource for managing customer information.
    */
   public readonly customers: CustomersResource;
@@ -286,11 +294,6 @@ export class WiilClient {
   public readonly productVariantAxes: ProductVariantAxesResource;
 
   /**
-   * Product Axis Bindings resource for linking products to variant axes.
-   */
-  public readonly productAxisBindings: ProductAxisBindingsResource;
-
-  /**
    * Product Sets resource for managing product bundles.
    */
   public readonly productSets: ProductSetsResource;
@@ -326,9 +329,29 @@ export class WiilClient {
   public readonly roomReservations: RoomReservationsResource;
 
   /**
+   * Room Reservation Groups resource for multi-room bookings.
+   */
+  public readonly roomReservationGroups: RoomReservationGroupsResource;
+
+  /**
+   * Room Reservation Occupants resource for customer occupancy history.
+   */
+  public readonly roomReservationOccupants: RoomReservationOccupantsResource;
+
+  /**
+   * Seating resource for host-stand operations and live floor state.
+   */
+  public readonly seating: SeatingResource;
+
+  /**
    * Rental Reservations resource for managing equipment rental bookings.
    */
   public readonly rentalReservations: RentalReservationsResource;
+
+  /**
+   * Room Rate Plans resource for managing lodging rate plans and calendars.
+   */
+  public readonly roomRatePlans: RoomRatePlansResource;
 
   /**
    * Reservation Settings resource for managing location-level reservation configurations.
@@ -371,8 +394,8 @@ export class WiilClient {
    * Floor Plan Sections resource for managing seating sections within floor plans.
    *
    * @remarks
-   * Provides methods for managing sections and table placements within floor plans,
-   * including position and rotation management.
+   * Provides methods for managing sections within floor plans. A section's table
+   * placements are managed through its `tables` field.
    *
    * @example
    * ```typescript
@@ -394,10 +417,11 @@ export class WiilClient {
    *
    * @example
    * ```typescript
+   * const nowSec = Math.floor(Date.now() / 1000);
    * const block = await client.maintenanceBlocks.create({
    *   resourceInstanceId: 'ri_123',
-   *   startTime: Date.now(),
-   *   endTime: Date.now() + 86400000,
+   *   startDate: nowSec,
+   *   endDate: nowSec + 86400,
    *   reason: 'Scheduled maintenance'
    * });
    * ```
@@ -405,55 +429,46 @@ export class WiilClient {
   public readonly maintenanceBlocks: MaintenanceBlocksResource;
 
   /**
-   * Table Assignments resource for managing table-to-reservation assignments.
+   * Table Assignments resource for reading table-to-reservation assignments.
    *
    * @remarks
-   * Provides methods for assigning, releasing, and tracking table assignments
-   * for restaurant reservations with support for soft and hard locks.
+   * Read-only: assignments are created and released by the platform as
+   * reservations are booked, seated and completed.
    *
    * @example
    * ```typescript
-   * const assignment = await client.tableAssignments.create({
-   *   reservationId: 'res_123',
-   *   tableInstanceId: 'ti_456',
-   *   assignmentType: 'hard'
-   * });
+   * const assignments = await client.tableAssignments.getByReservation('res_123');
+   * const active = await client.tableAssignments.getActive(dayStart, dayEnd, 'loc_123');
    * ```
    */
   public readonly tableAssignments: TableAssignmentsResource;
 
   /**
-   * Room Assignments resource for managing room-to-reservation assignments.
+   * Room Assignments resource for reading room-to-reservation assignments.
    *
    * @remarks
-   * Provides methods for assigning, releasing, and tracking room assignments
-   * for lodging reservations with housekeeping notes support.
+   * Read-only: assignments are created and released by the platform as
+   * room reservations are booked, checked in and checked out.
    *
    * @example
    * ```typescript
-   * const assignment = await client.roomAssignments.create({
-   *   reservationId: 'res_123',
-   *   roomInstanceId: 'ri_456',
-   *   assignmentType: 'hard'
-   * });
+   * const assignments = await client.roomAssignments.getByReservation('res_123');
+   * const active = await client.roomAssignments.getActive(checkIn, checkOut, 'loc_123');
    * ```
    */
   public readonly roomAssignments: RoomAssignmentsResource;
 
   /**
-   * Rental Assignments resource for managing rental-to-reservation assignments.
+   * Rental Assignments resource for reading rental-to-reservation assignments.
    *
    * @remarks
-   * Provides methods for assigning, releasing, and tracking rental assignments
-   * with condition tracking at pickup and return.
+   * Read-only: assignments are created and released by the platform as
+   * rentals are picked up and returned.
    *
    * @example
    * ```typescript
-   * const assignment = await client.rentalAssignments.create({
-   *   reservationId: 'res_123',
-   *   rentalInstanceId: 'ri_456',
-   *   assignmentType: 'hard'
-   * });
+   * const assignments = await client.rentalAssignments.getByReservation('res_123');
+   * const active = await client.rentalAssignments.getActive(startAt, endAt, 'loc_123');
    * ```
    */
   public readonly rentalAssignments: RentalAssignmentsResource;
@@ -565,11 +580,6 @@ export class WiilClient {
    * Provisioning Configurations resource for managing provisioning configurations.
    */
   public readonly provisioningConfigs: ProvisioningConfigurationsResource;
-
-  /**
-   * Conversation Configurations resource for managing conversation configurations.
-   */
-  public readonly conversationConfigs: ConversationConfigurationsResource;
 
   /**
    * Knowledge Sources resource for managing knowledge sources.
@@ -809,6 +819,7 @@ export class WiilClient {
     // Business Management resources
     this.businessLocations = new BusinessLocationsResource(this.http);
     this.businessServices = new BusinessServicesResource(this.http);
+    this.serviceLocationConfigs = new ServiceLocationConfigsResource(this.http);
     this.customers = new CustomersResource(this.http);
     this.customerGroups = new CustomerGroupsResource(this.http);
     this.shippingAddresses = new ShippingAddressesResource(this.http);
@@ -824,7 +835,6 @@ export class WiilClient {
     this.products = new ProductsResource(this.http);
     this.productVariants = new ProductVariantsResource(this.http);
     this.productVariantAxes = new ProductVariantAxesResource(this.http);
-    this.productAxisBindings = new ProductAxisBindingsResource(this.http);
     this.productSets = new ProductSetsResource(this.http);
     this.productPricingRules = new ProductPricingRulesResource(this.http);
     this.reservationResources = new ReservationResourcesResource(this.http);
@@ -832,7 +842,11 @@ export class WiilClient {
     this.resourceInstances = new ResourceInstancesResource(this.http);
     this.tableReservations = new TableReservationsResource(this.http);
     this.roomReservations = new RoomReservationsResource(this.http);
+    this.roomReservationGroups = new RoomReservationGroupsResource(this.http);
+    this.roomReservationOccupants = new RoomReservationOccupantsResource(this.http);
+    this.seating = new SeatingResource(this.http);
     this.rentalReservations = new RentalReservationsResource(this.http);
+    this.roomRatePlans = new RoomRatePlansResource(this.http);
     this.reservationSettings = new ReservationSettingsResource(this.http);
     this.floorPlans = new FloorPlansResource(this.http);
     this.floorPlanSections = new FloorPlanSectionsResource(this.http);
@@ -858,7 +872,6 @@ export class WiilClient {
     this.instructionConfigs = new InstructionConfigurationsResource(this.http);
     this.phoneConfigs = new PhoneConfigurationsResource(this.http);
     this.provisioningConfigs = new ProvisioningConfigurationsResource(this.http);
-    this.conversationConfigs = new ConversationConfigurationsResource(this.http);
     this.knowledgeSources = new KnowledgeSourcesResource(this.http);
     this.supportModels = new SupportModelsResource(this.http);
     this.telephonyProvider = new TelephonyProviderResource(this.http);

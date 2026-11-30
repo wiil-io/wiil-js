@@ -13,9 +13,6 @@ import {
   PaginationRequest,
 } from 'wiil-core-js';
 import { HttpClient } from '../../../client/HttpClient';
-import { WiilValidationError } from '../../../errors/WiilError';
-
-const BATCH_LIMIT = 50;
 
 /**
  * Resource class for managing product pricing rules in the WIIL Platform.
@@ -98,30 +95,6 @@ export class ProductPricingRulesResource {
   }
 
   /**
-   * Retrieves pricing rules by discount ID.
-   *
-   * @param discountId - Discount ID
-   * @param params - Optional pagination parameters
-   * @returns Promise resolving to paginated list of pricing rules
-   *
-   * @throws {@link WiilAPIError} - When the API returns an error
-   * @throws {@link WiilNetworkError} - When network communication fails
-   */
-  public async getByDiscount(
-    discountId: string,
-    params?: Partial<PaginationRequest>
-  ): Promise<PaginatedResultType<ProductPricingRule>> {
-    const queryParams = new URLSearchParams();
-
-    if (params?.page) queryParams.append('page', params.page.toString());
-    if (params?.pageSize) queryParams.append('pageSize', params.pageSize.toString());
-
-    const path = `${this.resource_path}/by-discount/${discountId}${queryParams.toString() ? `?${queryParams.toString()}` : ''}`;
-
-    return this.http.get<PaginatedResultType<ProductPricingRule>>(path);
-  }
-
-  /**
    * Retrieves active pricing rules effective at a given timestamp.
    *
    * @param timestamp - Unix timestamp to check effectiveness
@@ -199,40 +172,4 @@ export class ProductPricingRulesResource {
 
     return this.http.get<PaginatedResultType<ProductPricingRule>>(path);
   }
-
-  // /**
-  //  * Creates multiple product pricing rules in a single batch request.
-  //  *
-  //  * @param data - Array of pricing rule data (maximum 50 items)
-  //  * @returns Promise resolving to paginated result of created pricing rules
-  //  *
-  //  * @throws {@link WiilValidationError} - When input validation fails or batch limit exceeded
-  //  * @throws {@link WiilAPIError} - When the API returns an error
-  //  * @throws {@link WiilNetworkError} - When network communication fails
-  //  */
-  // public async createBatch(
-  //   data: CreateProductPricingRule[]
-  // ): Promise<PaginatedResultType<ProductPricingRule>> {
-  //   if (data.length > BATCH_LIMIT) {
-  //     throw new WiilValidationError(
-  //       `Batch size exceeds maximum limit of ${BATCH_LIMIT}`,
-  //       [{ path: ['data'], message: `Array length ${data.length} exceeds maximum of ${BATCH_LIMIT}` }]
-  //     );
-  //   }
-
-  //   for (let i = 0; i < data.length; i++) {
-  //     const validation = CreateProductPricingRuleSchema.safeParse(data[i]);
-  //     if (!validation.success) {
-  //       throw new WiilValidationError(
-  //         `Validation failed for item at index ${i}`,
-  //         validation.error.issues
-  //       );
-  //     }
-  //   }
-
-  //   return this.http.post<CreateProductPricingRule[], PaginatedResultType<ProductPricingRule>>(
-  //     `${this.resource_path}/batch`,
-  //     data
-  //   );
-  // }
 }

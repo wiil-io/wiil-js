@@ -7,3 +7,4 @@ export * from './service-pricing-rules';
 export * from './service-time-offs';
 export * from './appointment-additional-info';
 export * from './appointment-field-configs';
+export * from './service-location-configs';

@@ -13,6 +13,7 @@ import {
   AgentRoleTemplateIdentifier,
   OttCommunicationType,
 } from 'wiil-core-js';
+import { WiilValidationError } from '../../errors/WiilError';
 
 const BASE_URL = 'https://api.wiil.io/v1';
 const API_KEY = 'test-api-key';
@@ -38,6 +39,7 @@ describe('DynamicWebAgentResource', () => {
         websiteUrl: 'https://example.com',
         communicationType: OttCommunicationType.TEXT,
         language: 'en-US',
+        isCustomVoice: false,
         capabilities: [BusinessSupportServices.APPOINTMENT_MANAGEMENT],
         role_template_identifier: AgentRoleTemplateIdentifier.CUSTOMER_SUPPORT_GENERAL,
       };
@@ -80,6 +82,7 @@ describe('DynamicWebAgentResource', () => {
         websiteUrl: 'https://example.com',
         communicationType: OttCommunicationType.VOICE,
         language: 'en-US',
+        isCustomVoice: false,
         capabilities: [BusinessSupportServices.APPOINTMENT_MANAGEMENT],
         sttConfiguration: {
           providerType: SupportedProprietor.DEEPGRAM,
@@ -91,6 +94,7 @@ describe('DynamicWebAgentResource', () => {
           providerModelId: 'eleven_turbo_v2',
           languageId: 'en-US',
           voiceId: 'voice_rachel',
+          isCustomVoice: false,
         },
       };
 
@@ -141,6 +145,7 @@ describe('DynamicWebAgentResource', () => {
         websiteUrl: 'https://example.com',
         communicationType: OttCommunicationType.UNIFIED,
         language: 'en-US',
+        isCustomVoice: false,
         capabilities: [BusinessSupportServices.APPOINTMENT_MANAGEMENT],
       };
 
@@ -172,6 +177,62 @@ describe('DynamicWebAgentResource', () => {
 
       expect(result.success).toBe(true);
       expect(result.agentConfigurationId).toBe('agent_789');
+    });
+    it('should return a pending setup result without integrationSnippets', async () => {
+      const input: DynamicWebAgentSetup = {
+        assistantName: 'Pending Agent',
+        websiteUrl: 'https://example.com',
+        communicationType: OttCommunicationType.TEXT,
+        language: 'en-US',
+        isCustomVoice: false,
+        capabilities: [BusinessSupportServices.APPOINTMENT_MANAGEMENT],
+      };
+
+      const mockResponse: DynamicWebAgentSetupResult = {
+        id: 'setup_pending',
+        processingState: {
+          status: 'pending',
+          progressPercentage: 0,
+        },
+      };
+
+      nock(BASE_URL)
+        .post('/dynamic-setup/web-agent', input)
+        .matchHeader('X-Wiil-Api-Key', API_KEY)
+        .reply(200, {
+          success: true,
+          data: mockResponse,
+          metadata: { timestamp: Date.now(), version: 'v1' },
+        });
+
+      const result = await client.dynamicWebAgent.create(input, { pollUntilComplete: false, silent: true });
+
+      expect(result.processingState.status).toBe('pending');
+      expect(result.integrationSnippets).toBeUndefined();
+    });
+
+    it('should reject an STT configuration without a TTS configuration', async () => {
+      const input: DynamicWebAgentSetup = {
+        assistantName: 'Pending Agent',
+        websiteUrl: 'https://example.com',
+        communicationType: OttCommunicationType.TEXT,
+        language: 'en-US',
+        isCustomVoice: false,
+        capabilities: [BusinessSupportServices.APPOINTMENT_MANAGEMENT],
+        sttConfiguration: {
+          providerType: SupportedProprietor.DEEPGRAM,
+          providerModelId: 'nova-2',
+          languageId: 'en-US',
+        },
+      };
+
+      nock(BASE_URL)
+        .get('/support-models/supports/Deepgram/nova-2')
+        .reply(200, { success: true, data: true, metadata: { timestamp: Date.now(), version: 'v1' } });
+
+      await expect(
+        client.dynamicWebAgent.create(input, { pollUntilComplete: false, silent: true })
+      ).rejects.toThrow(WiilValidationError);
     });
   });
 

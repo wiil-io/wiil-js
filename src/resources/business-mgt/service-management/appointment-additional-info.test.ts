@@ -10,6 +10,7 @@ import { WiilAPIError } from '../../../errors/WiilError';
 
 const BASE_URL = 'https://api.wiil.io/v1';
 const API_KEY = 'test-api-key';
+const TIMESTAMP = 1735689600;
 
 describe('AppointmentAdditionalInfoResource', () => {
   let client: WiilClient;
@@ -48,8 +49,8 @@ describe('AppointmentAdditionalInfoResource', () => {
           preferredStylist: 'Jane',
           notes: 'First time customer',
         },
-        createdAt: Date.now(),
-        updatedAt: Date.now(),
+        createdAt: TIMESTAMP,
+        updatedAt: TIMESTAMP,
       };
 
       nock(BASE_URL)
@@ -95,8 +96,8 @@ describe('AppointmentAdditionalInfoResource', () => {
           medications: 'None',
           bloodType: 'O+',
         },
-        createdAt: Date.now(),
-        updatedAt: Date.now(),
+        createdAt: TIMESTAMP,
+        updatedAt: TIMESTAMP,
       };
 
       nock(BASE_URL)
@@ -128,8 +129,8 @@ describe('AppointmentAdditionalInfoResource', () => {
         appointmentId: 'apt_222',
         customerId: 'cust_333',
         data: {},
-        createdAt: Date.now(),
-        updatedAt: Date.now(),
+        createdAt: TIMESTAMP,
+        updatedAt: TIMESTAMP,
       };
 
       nock(BASE_URL)
@@ -172,8 +173,8 @@ describe('AppointmentAdditionalInfoResource', () => {
           arrayField: ['option1', 'option2'],
           dateField: '2024-01-15',
         },
-        createdAt: Date.now(),
-        updatedAt: Date.now(),
+        createdAt: TIMESTAMP,
+        updatedAt: TIMESTAMP,
       };
 
       nock(BASE_URL)
@@ -205,8 +206,8 @@ describe('AppointmentAdditionalInfoResource', () => {
           allergies: 'Penicillin',
           notes: 'Returning customer',
         },
-        createdAt: Date.now(),
-        updatedAt: Date.now(),
+        createdAt: TIMESTAMP,
+        updatedAt: TIMESTAMP,
       };
 
       nock(BASE_URL)
@@ -250,8 +251,8 @@ describe('AppointmentAdditionalInfoResource', () => {
           hairLength: 'Medium',
           colorPreference: 'Natural',
         },
-        createdAt: Date.now(),
-        updatedAt: Date.now(),
+        createdAt: TIMESTAMP,
+        updatedAt: TIMESTAMP,
       };
 
       nock(BASE_URL)
@@ -279,8 +280,8 @@ describe('AppointmentAdditionalInfoResource', () => {
           appointmentId: 'apt_1',
           customerId: 'cust_123',
           data: { notes: 'Visit 1' },
-          createdAt: Date.now(),
-          updatedAt: Date.now(),
+          createdAt: TIMESTAMP,
+          updatedAt: TIMESTAMP,
         },
         {
           id: 'aai_2',
@@ -288,8 +289,8 @@ describe('AppointmentAdditionalInfoResource', () => {
           appointmentId: 'apt_2',
           customerId: 'cust_123',
           data: { notes: 'Visit 2' },
-          createdAt: Date.now(),
-          updatedAt: Date.now(),
+          createdAt: TIMESTAMP,
+          updatedAt: TIMESTAMP,
         },
       ];
 
@@ -354,7 +355,7 @@ describe('AppointmentAdditionalInfoResource', () => {
   });
 
   describe('getByBusinessService', () => {
-    it('should retrieve additional info records by business service ID', async () => {
+    it("should retrieve a customer's additional info records for a business service", async () => {
       const mockInfos: AppointmentAdditionalInfo[] = [
         {
           id: 'aai_1',
@@ -362,17 +363,17 @@ describe('AppointmentAdditionalInfoResource', () => {
           appointmentId: 'apt_1',
           customerId: 'cust_1',
           data: { preference: 'Short' },
-          createdAt: Date.now(),
-          updatedAt: Date.now(),
+          createdAt: TIMESTAMP,
+          updatedAt: TIMESTAMP,
         },
         {
           id: 'aai_2',
           businessServiceId: 'svc_123',
           appointmentId: 'apt_2',
-          customerId: 'cust_2',
+          customerId: 'cust_1',
           data: { preference: 'Long' },
-          createdAt: Date.now(),
-          updatedAt: Date.now(),
+          createdAt: TIMESTAMP,
+          updatedAt: TIMESTAMP,
         },
       ];
 
@@ -390,6 +391,7 @@ describe('AppointmentAdditionalInfoResource', () => {
 
       nock(BASE_URL)
         .get('/appointment-additional-info/by-business-service/svc_123')
+        .query({ customerId: 'cust_1' })
         .matchHeader('X-Wiil-Api-Key', API_KEY)
         .reply(200, {
           success: true,
@@ -397,10 +399,11 @@ describe('AppointmentAdditionalInfoResource', () => {
           metadata: { timestamp: Date.now(), version: 'v1' },
         });
 
-      const result = await client.appointmentAdditionalInfo.getByBusinessService('svc_123');
+      const result = await client.appointmentAdditionalInfo.getByBusinessService('svc_123', 'cust_1');
 
       expect(result.data).toHaveLength(2);
       expect(result.data.every(info => info.businessServiceId === 'svc_123')).toBe(true);
+      expect(result.data.every(info => info.customerId === 'cust_1')).toBe(true);
     });
 
     it('should get service info with pagination', async () => {
@@ -418,7 +421,7 @@ describe('AppointmentAdditionalInfoResource', () => {
 
       nock(BASE_URL)
         .get('/appointment-additional-info/by-business-service/svc_456')
-        .query({ page: '1', pageSize: '15' })
+        .query({ customerId: 'cust_456', page: '1', pageSize: '15' })
         .matchHeader('X-Wiil-Api-Key', API_KEY)
         .reply(200, {
           success: true,
@@ -426,7 +429,7 @@ describe('AppointmentAdditionalInfoResource', () => {
           metadata: { timestamp: Date.now(), version: 'v1' },
         });
 
-      const result = await client.appointmentAdditionalInfo.getByBusinessService('svc_456', {
+      const result = await client.appointmentAdditionalInfo.getByBusinessService('svc_456', 'cust_456', {
         page: 1,
         pageSize: 15,
       });
@@ -454,12 +457,12 @@ describe('AppointmentAdditionalInfoResource', () => {
           allergies: 'Penicillin',
           notes: 'Updated notes',
         },
-        createdAt: Date.now(),
-        updatedAt: Date.now(),
+        createdAt: TIMESTAMP,
+        updatedAt: TIMESTAMP,
       };
 
       nock(BASE_URL)
-        .patch('/appointment-additional-info', input)
+        .patch('/appointment-additional-info/aai_123', input)
         .matchHeader('X-Wiil-Api-Key', API_KEY)
         .reply(200, {
           success: true,
@@ -491,12 +494,12 @@ describe('AppointmentAdditionalInfoResource', () => {
           newField: 'new value',
           anotherField: 123,
         },
-        createdAt: Date.now(),
-        updatedAt: Date.now(),
+        createdAt: TIMESTAMP,
+        updatedAt: TIMESTAMP,
       };
 
       nock(BASE_URL)
-        .patch('/appointment-additional-info', input)
+        .patch('/appointment-additional-info/aai_456', input)
         .matchHeader('X-Wiil-Api-Key', API_KEY)
         .reply(200, {
           success: true,
@@ -550,8 +553,8 @@ describe('AppointmentAdditionalInfoResource', () => {
           appointmentId: 'apt_1',
           customerId: 'cust_1',
           data: { field1: 'value1' },
-          createdAt: Date.now(),
-          updatedAt: Date.now(),
+          createdAt: TIMESTAMP,
+          updatedAt: TIMESTAMP,
         },
         {
           id: 'aai_2',
@@ -559,8 +562,8 @@ describe('AppointmentAdditionalInfoResource', () => {
           appointmentId: 'apt_2',
           customerId: 'cust_2',
           data: { field2: 'value2' },
-          createdAt: Date.now(),
-          updatedAt: Date.now(),
+          createdAt: TIMESTAMP,
+          updatedAt: TIMESTAMP,
         },
       ];
 

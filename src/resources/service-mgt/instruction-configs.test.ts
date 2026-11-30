@@ -52,6 +52,8 @@ describe('InstructionConfigurationsResource', () => {
         isTemplate: false,
         isPrimary: false,
         metadata: { version: '1.0' },
+        knowledgeSources: [],
+        activeDeployments: 0,
         createdAt: Date.now(),
         updatedAt: Date.now(),
       };
@@ -87,6 +89,8 @@ describe('InstructionConfigurationsResource', () => {
         knowledgeSourceIds: ['ks_789'],
         isTemplate: false,
         isPrimary: false,
+        knowledgeSources: [],
+        activeDeployments: 0,
         createdAt: Date.now(),
         updatedAt: Date.now(),
       };
@@ -141,6 +145,8 @@ describe('InstructionConfigurationsResource', () => {
         knowledgeSourceIds: ['ks_789'],
         isTemplate: false,
         isPrimary: false,
+        knowledgeSources: [],
+        activeDeployments: 0,
         createdAt: Date.now(),
         updatedAt: Date.now(),
       };
@@ -209,6 +215,8 @@ describe('InstructionConfigurationsResource', () => {
           knowledgeSourceIds: ['ks_789'],
           isTemplate: false,
           isPrimary: false,
+          knowledgeSources: [],
+          activeDeployments: 0,
           createdAt: Date.now(),
           updatedAt: Date.now(),
         },
@@ -223,6 +231,8 @@ describe('InstructionConfigurationsResource', () => {
           knowledgeSourceIds: ['ks_790'],
           isTemplate: false,
           isPrimary: false,
+          knowledgeSources: [],
+          activeDeployments: 0,
           createdAt: Date.now(),
           updatedAt: Date.now(),
         },
@@ -304,6 +314,8 @@ describe('InstructionConfigurationsResource', () => {
           knowledgeSourceIds: [],
           isTemplate: true,
           isPrimary: true,
+          knowledgeSources: [],
+          activeDeployments: 0,
           createdAt: Date.now(),
           updatedAt: Date.now(),
         },
@@ -318,27 +330,112 @@ describe('InstructionConfigurationsResource', () => {
           knowledgeSourceIds: [],
           isTemplate: true,
           isPrimary: false,
+          knowledgeSources: [],
+          activeDeployments: 0,
           createdAt: Date.now(),
           updatedAt: Date.now(),
         },
       ];
+
+      const mockResponse: PaginatedResultType<InstructionConfiguration> = {
+        data: mockTemplates,
+        meta: {
+          page: 1,
+          pageSize: 20,
+          totalCount: 2,
+          totalPages: 1,
+          hasNextPage: false,
+          hasPreviousPage: false,
+        },
+      };
 
       nock(BASE_URL)
         .get('/instruction-configurations/supported-templates')
         .matchHeader('X-Wiil-Api-Key', API_KEY)
         .reply(200, {
           success: true,
-          data: mockTemplates,
+          data: mockResponse,
           metadata: { timestamp: Date.now(), version: 'v1' },
         });
 
       const result = await client.instructionConfigs.getSupportedTemplates();
 
-      expect(result).toHaveLength(2);
-      expect(result[0].isTemplate).toBe(true);
-      expect(result[0].isPrimary).toBe(true);
-      expect(result[1].isTemplate).toBe(true);
-      expect(result[1].isPrimary).toBe(false);
+      expect(result.data).toHaveLength(2);
+      expect(result.meta.totalCount).toBe(2);
+      expect(result.data[0].isTemplate).toBe(true);
+      expect(result.data[0].isPrimary).toBe(true);
+      expect(result.data[1].isTemplate).toBe(true);
+      expect(result.data[1].isPrimary).toBe(false);
+    });
+  });
+
+  describe('addKnowledgeSources', () => {
+    it('should attach knowledge sources to an instruction configuration', async () => {
+      const mockResponse: InstructionConfiguration = {
+        id: 'instr_123',
+        instructionName: 'customer-support-agent',
+        role: 'Customer Support Specialist',
+        instructions: 'You are a helpful customer support agent.',
+        guardrails: 'Never share sensitive customer data.',
+        supportedServices: [BusinessSupportServices.APPOINTMENT_MANAGEMENT],
+        knowledgeSourceIds: ['ks_789', 'ks_790'],
+        knowledgeSources: [],
+        activeDeployments: 0,
+        isTemplate: false,
+        isPrimary: false,
+        createdAt: Date.now(),
+        updatedAt: Date.now(),
+      };
+
+      nock(BASE_URL)
+        .post('/instruction-configurations/instr_123/knowledge-sources', {
+          knowledgeSourceIds: ['ks_790'],
+        })
+        .matchHeader('X-Wiil-Api-Key', API_KEY)
+        .reply(200, {
+          success: true,
+          data: mockResponse,
+          metadata: { timestamp: Date.now(), version: 'v1' },
+        });
+
+      const result = await client.instructionConfigs.addKnowledgeSources('instr_123', ['ks_790']);
+
+      expect(result.knowledgeSourceIds).toEqual(['ks_789', 'ks_790']);
+    });
+  });
+
+  describe('removeKnowledgeSources', () => {
+    it('should detach knowledge sources from an instruction configuration', async () => {
+      const mockResponse: InstructionConfiguration = {
+        id: 'instr_123',
+        instructionName: 'customer-support-agent',
+        role: 'Customer Support Specialist',
+        instructions: 'You are a helpful customer support agent.',
+        guardrails: 'Never share sensitive customer data.',
+        supportedServices: [BusinessSupportServices.APPOINTMENT_MANAGEMENT],
+        knowledgeSourceIds: [],
+        knowledgeSources: [],
+        activeDeployments: 0,
+        isTemplate: false,
+        isPrimary: false,
+        createdAt: Date.now(),
+        updatedAt: Date.now(),
+      };
+
+      nock(BASE_URL)
+        .delete('/instruction-configurations/instr_123/knowledge-sources', {
+          knowledgeSourceIds: ['ks_789'],
+        })
+        .matchHeader('X-Wiil-Api-Key', API_KEY)
+        .reply(200, {
+          success: true,
+          data: mockResponse,
+          metadata: { timestamp: Date.now(), version: 'v1' },
+        });
+
+      const result = await client.instructionConfigs.removeKnowledgeSources('instr_123', ['ks_789']);
+
+      expect(result.knowledgeSourceIds).toEqual([]);
     });
   });
 });

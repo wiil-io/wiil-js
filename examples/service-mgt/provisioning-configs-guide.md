@@ -1,412 +1,351 @@
-# Translation Chain Configuration Guide
+# Provisioning Configurations Guide
 
-This guide covers creating translation chain configurations using the WIIL Platform JS SDK. Translation chains define voice processing pipelines (STT → Processing → TTS) for real-time translation deployments.
+This guide covers reading provisioning configuration chains using the WIIL
+Platform JavaScript SDK and using them in chained deployments. A provisioning
+chain defines a voice pipeline (STT → Agent → TTS): a speech-to-text model,
+an agent configuration, and a text-to-speech model.
+
+Provisioning chains are **read-only** through the public API. The
+`client.provisioningConfigs` resource exposes `get`, `getByChainName`, and
+`list`; chains cannot be created, updated, or deleted from the SDK.
+
+Chained deployments support voice processing through STT, an agent, and TTS;
+they do **not** support translation. A chain does not configure a translation
+workflow.
 
 ## Quick Start
 
 ```typescript
 import { WiilClient } from 'wiil-js';
-import { SupportedProprietor } from 'wiil-core-js';
 
-const client = new WiilClient({
-  apiKey: 'your-api-key'
-});
+const client = new WiilClient({ apiKey: 'your-api-key' });
 
-const chain = await client.provisioningConfigs.create({
-  chainName: 'english-spanish-translation',
-  description: 'Real-time English to Spanish translation',
-  sttConfig: {
-    providerType: SupportedProprietor.DEEPGRAM,
-    providerModelId: 'nova-2',
-    languageId: 'en-US'
-  },
-  processingConfig: {
-    providerType: SupportedProprietor.OPENAI,
-    providerModelId: 'gpt-4o'
-  },
-  ttsConfig: {
-    providerType: SupportedProprietor.ELEVENLABS,
-    providerModelId: 'eleven_multilingual_v2',
-    languageId: 'es-ES',
-    voiceId: 'spanish-voice-id'
-  },
-  isTranslation: true
-});
+// List the provisioning chains available to your organization
+const chains = await client.provisioningConfigs.list();
 
-console.log('Translation chain created:', chain.id);
+for (const chain of chains.data) {
+  console.log(`${chain.id}: ${chain.chainName}`);
+  console.log(`  STT model: ${chain.sttConfig.modelId} (${chain.sttConfig.defaultLanguage})`);
+  console.log(`  Agent:     ${chain.agentConfigurationId}`);
+  console.log(`  TTS model: ${chain.ttsConfig.modelId}, voice ${chain.ttsConfig.voiceId}`);
+}
 ```
 
 ## Architecture Overview
 
-Translation chains define **voice processing pipelines**:
+Provisioning chains define **voice processing pipelines**:
 
-- **STT Config**: Speech-to-Text configuration for converting voice input to text
-- **Processing Config**: The LLM model that translates the text
-- **TTS Config**: Text-to-Speech configuration for converting translated text to voice
+- **STT Config**: Speech-to-Text model that converts the caller's voice to text
+- **Agent Configuration**: The agent (`agentConfigurationId`) that processes
+  the text and generates the response
+- **TTS Config**: Text-to-Speech model and voice that convert the response back to speech
+
+A deployment configuration uses a chain when its provisioning type is
+`chained` and it references the chain through `provisioningConfigChainId`.
+Such deployments are created with `client.deploymentConfigs.createChain`
+(see [Using Chains in Deployments](#using-chains-in-deployments)).
 
 **Use Cases:**
-- Real-time translation services
-- Multilingual customer support
-- Cross-language communication platforms
 
-## Translation Chain Schema
+- Voice agents that need a specific STT or TTS provider
+- Phone assistants with a custom voice
+- Voice pipelines configured for a supported language
 
-| Field            | Type                          | Required | Description                              |
-|------------------|-------------------------------|----------|------------------------------------------|
-| chainName        | string                        | Yes      | Unique name for the chain                |
-| description      | string                        | No       | Description of the chain's purpose       |
-| sttConfig        | DynamicSTTModelConfiguration  | Yes      | Speech-to-Text configuration             |
-| processingConfig | DynamicModelConfiguration     | Yes      | Text processing/translation model config |
-| ttsConfig        | DynamicTTSModelConfiguration  | Yes      | Text-to-Speech configuration             |
-| isTranslation    | boolean                       | Yes      | Must be `true` for translation chains    |
+## Provisioning Chain Schema
+
+`ProvisioningConfigChain` (from `wiil-core-js`):
+
+| Field | Type | Description |
+| ----- | ---- | ----------- |
+| id | string | Unique chain identifier |
+| chainName | string | Human-readable chain name |
+| description | string (optional) | Description of the chain's purpose |
+| sttConfig | SttModelConfig | Speech-to-Text stage |
+| agentConfigurationId | string | Agent configuration used in the middle stage |
+| ttsConfig | TtsModelConfig | Text-to-Speech stage |
+| createdAt / updatedAt | number (optional) | Unix timestamps (milliseconds) |
 
 ### STT Config Schema
 
-| Field           | Type               | Required | Description                                   |
-|-----------------|--------------------|----------|-----------------------------------------------|
-| providerType    | SupportedProprietor | Yes      | Provider (e.g., 'Deepgram', 'OpenAI')        |
-| providerModelId | string             | Yes      | Provider-specific model ID (e.g., 'nova-2')  |
-| languageId      | string             | Yes      | Source language code (e.g., 'en-US')         |
+`SttModelConfig`:
 
-### Processing Config Schema
+| Field | Type | Description |
+| ----- | ---- | ----------- |
+| modelId | string | WIIL support model ID of the STT model |
+| defaultLanguage | string | Recognition language (default `'en-US'`) |
 
-| Field           | Type               | Required | Description                                    |
-|-----------------|--------------------|----------|------------------------------------------------|
-| providerType    | SupportedProprietor | Yes      | Provider (e.g., 'OpenAI', 'Anthropic')        |
-| providerModelId | string             | Yes      | Provider-specific model ID (e.g., 'gpt-4o')   |
+### Agent Stage
+
+The middle stage is an agent configuration, referenced by
+`agentConfigurationId`. Retrieve it with `client.agentConfigs.get(...)`.
 
 ### TTS Config Schema
 
-| Field           | Type               | Required | Description                                        |
-|-----------------|--------------------|----------|----------------------------------------------------|
-| providerType    | SupportedProprietor | Yes      | Provider (e.g., 'ElevenLabs', 'OpenAI')           |
-| providerModelId | string             | Yes      | Provider-specific model ID                         |
-| languageId      | string             | Yes      | Target language code (e.g., 'es-ES')              |
-| voiceId         | string             | No       | Voice ID from the TTS model's supported voices    |
+`TtsModelConfig`:
 
-## Create Translation Chain
+| Field | Type | Description |
+| ----- | ---- | ----------- |
+| modelId | string | WIIL support model ID of the TTS model |
+| voiceId | string | Voice used for synthesis |
+| isCustomVoice | boolean | `true` if `voiceId` is a provider-side custom voice (not validated against the model's voices) |
+| defaultLanguage | string | Synthesis language (default `'en-US'`) |
+| voiceSettings | object (optional) | Provider-specific voice settings (e.g. stability, speed) |
+
+## Read Operations
+
+### Get Provisioning Chain
 
 ```typescript
-import { WiilClient } from 'wiil-js';
-import { SupportedProprietor } from 'wiil-core-js';
+// Get by ID
+const chain = await client.provisioningConfigs.get('chain_123');
+console.log('Chain name:', chain.chainName);
+console.log('Description:', chain.description);
 
-const client = new WiilClient({
-  apiKey: process.env.WIIL_API_KEY!
-});
-
-const translationChain = await client.provisioningConfigs.create({
-  // Required - Unique chain name
-  chainName: 'french-english-translation',
-
-  // Optional - Description
-  description: 'Real-time French to English translation',
-
-  // Required - STT Configuration (source language)
-  sttConfig: {
-    providerType: SupportedProprietor.DEEPGRAM,
-    providerModelId: 'nova-2',
-    languageId: 'fr-FR'
-  },
-
-  // Required - Processing Configuration (translation model)
-  processingConfig: {
-    providerType: SupportedProprietor.OPENAI,
-    providerModelId: 'gpt-4o'
-  },
-
-  // Required - TTS Configuration (target language)
-  ttsConfig: {
-    providerType: SupportedProprietor.ELEVENLABS,
-    providerModelId: 'eleven_multilingual_v2',
-    languageId: 'en-US',
-    voiceId: 'voice_rachel'
-  },
-
-  // Required - Mark as translation chain
-  isTranslation: true
-});
-
-console.log('Translation chain created:', translationChain.id);
-console.log('Chain name:', translationChain.chainName);
+// Get by chain name
+const byName = await client.provisioningConfigs.getByChainName('customer-support-voice');
+console.log('Found chain:', byName.id);
 ```
 
-## Get Translation Chain
+### List Provisioning Chains
 
-### Get by ID
+```typescript
+const chains = await client.provisioningConfigs.list({ page: 1, pageSize: 20 });
+
+console.log('Total chains:', chains.meta.totalCount);
+
+for (const chain of chains.data) {
+  console.log(`  ${chain.id}: ${chain.chainName}`);
+}
+```
+
+## Using Chains in Deployments
+
+To deploy an agent through a provisioning chain, create the deployment with
+`client.deploymentConfigs.createChain`. It requires `provisioningConfigChainId`
+and `deploymentStatus: 'pending'`; `provisioningType` defaults to `'chained'`.
+
+```typescript
+import { DeploymentStatus } from 'wiil-core-js';
+
+const chain = await client.provisioningConfigs.getByChainName('customer-support-voice');
+const agent = await client.agentConfigs.get(chain.agentConfigurationId);
+
+const deployment = await client.deploymentConfigs.createChain({
+  projectId: 'proj_123',
+  deploymentChannelId: 'channel_123',        // e.g. a calls channel
+  agentConfigurationId: chain.agentConfigurationId,
+  instructionConfigurationId: agent.instructionConfigurationId,
+  provisioningConfigChainId: chain.id,
+  deploymentStatus: DeploymentStatus.PENDING,
+  deploymentName: 'Support Line (chained voice)',
+});
+
+console.log('Deployment created:', deployment.id);
+console.log('Provisioning type:', deployment.provisioningType);   // 'chained'
+console.log('Chain:', deployment.provisioningConfigChainId);
+console.log('Status:', deployment.deploymentStatus);              // 'pending'
+```
+
+---
+
+## Voice Configuration
+
+Each chain carries a Speech-to-Text configuration (`sttConfig`) and a
+Text-to-Speech configuration (`ttsConfig`). Both reference models in the
+WIIL Support Model Registry by `modelId`, so you can resolve them with
+`client.supportModels.get(...)`.
+
+### STT Configuration
 
 ```typescript
 const chain = await client.provisioningConfigs.get('chain_123');
 
-console.log('Chain:', chain.chainName);
-console.log('STT Model:', chain.sttConfig.modelId);
-console.log('Processing Model:', chain.processingModelId);
-console.log('TTS Model:', chain.ttsConfig.modelId);
+const stt = chain.sttConfig;
+console.log('STT model ID:', stt.modelId);
+console.log('Language:', stt.defaultLanguage);
+
+const sttModel = await client.supportModels.get(stt.modelId);
+console.log(`STT model: ${sttModel.name} (${sttModel.proprietor}/${sttModel.provider_model_id})`);
 ```
 
-### Get by Chain Name
+### TTS Configuration
 
 ```typescript
-const chain = await client.provisioningConfigs.getByChainName('english-spanish-translation');
+const tts = chain.ttsConfig;
+console.log('TTS model ID:', tts.modelId);
+console.log('Voice ID:', tts.voiceId);
+console.log('Custom voice:', tts.isCustomVoice);
+console.log('Language:', tts.defaultLanguage);
+if (tts.voiceSettings) {
+  console.log('Voice settings:', tts.voiceSettings);
+}
 
-console.log('Found chain:', chain.id);
-```
-
-## Update Translation Chain
-
-```typescript
-const updated = await client.provisioningConfigs.update({
-  id: 'chain_123',
-  description: 'Updated translation chain description',
-  processingConfig: {
-    providerType: SupportedProprietor.OPENAI,
-    providerModelId: 'gpt-4.1-mini'
-  }
-});
-
-console.log('Updated chain:', updated.id);
-console.log('New description:', updated.description);
-```
-
-## Delete Translation Chain
-
-```typescript
-const deleted = await client.provisioningConfigs.delete('chain_123');
-
-if (deleted) {
-  console.log('Translation chain deleted successfully');
+const ttsModel = await client.supportModels.get(tts.modelId);
+const voice = ttsModel.supportedVoices?.find((v) => v.voiceId === tts.voiceId);
+if (voice) {
+  console.log(`Voice: ${voice.name} (${voice.gender})`);
 }
 ```
 
-## List Translation Chains
+---
+
+## Complete Lifecycle Example
+
+Full workflow: discover chains, inspect their models, deploy an agent through
+a chain, and verify the deployment.
 
 ```typescript
-// List all translation chains
-const result = await client.provisioningConfigs.list();
+import { WiilClient, WiilAPIError } from 'wiil-js';
+import { DeploymentStatus, DeploymentType } from 'wiil-core-js';
 
-console.log('Total chains:', result.meta.totalCount);
-result.data.forEach(chain => {
-  console.log(`- ${chain.chainName} (${chain.id})`);
-});
+const client = new WiilClient({ apiKey: process.env.WIIL_API_KEY! });
 
-// With pagination
-const pagedResult = await client.provisioningConfigs.list({
-  page: 1,
-  pageSize: 10
-});
-
-console.log(`Page ${pagedResult.meta.page} of ${pagedResult.meta.totalPages}`);
-```
-
-## Voice Configuration
-
-### STT Configuration (Source Language)
-
-```typescript
-sttConfig: {
-  providerType: SupportedProprietor.DEEPGRAM,  // Required
-  providerModelId: 'nova-2',                    // Required
-  languageId: 'en-US'                           // Required - source language
-}
-```
-
-### Processing Configuration (Translation Model)
-
-```typescript
-processingConfig: {
-  providerType: SupportedProprietor.OPENAI,    // Required
-  providerModelId: 'gpt-4o'                    // Required
-}
-```
-
-### TTS Configuration (Target Language)
-
-```typescript
-ttsConfig: {
-  providerType: SupportedProprietor.ELEVENLABS, // Required
-  providerModelId: 'eleven_multilingual_v2',    // Required
-  languageId: 'es-ES',                          // Required - target language
-  voiceId: 'spanish-voice-id'                   // Optional
-}
-```
-
-### Supported Providers
-
-```typescript
-import { SupportedProprietor } from 'wiil-core-js';
-
-// Available providers
-SupportedProprietor.OPENAI      // "OpenAI"
-SupportedProprietor.GOOGLE      // "Google"
-SupportedProprietor.ANTHROPIC   // "Anthropic"
-SupportedProprietor.GROQ        // "Groq"
-SupportedProprietor.DEEPGRAM    // "Deepgram" - Recommended for STT
-SupportedProprietor.ELEVENLABS  // "ElevenLabs" - Recommended for TTS
-SupportedProprietor.CARTESIA    // "Cartesia"
-```
-
-## Example: Dynamic Model Discovery
-
-Create a translation chain using models discovered from the support registry:
-
-```typescript
-import { WiilClient } from 'wiil-js';
-import { LLMType, SupportedProprietor } from 'wiil-core-js';
-
-const client = new WiilClient({
-  apiKey: process.env.WIIL_API_KEY!
-});
-
-async function createTranslationChain(sourceLang: string, targetLang: string) {
-  // 1. Discover available models from support registry
-  console.log('Fetching available models...');
-  const models = await client.supportModels.list();
-
-  const sttModel = models.find(m =>
-    m.type === LLMType.STT &&
-    !m.discontinued &&
-    m.supportLanguages?.some(l => l.languageId === sourceLang)
-  );
-
-  const processingModel = models.find(m =>
-    m.type === LLMType.TEXT_PROCESSING &&
-    !m.discontinued
-  );
-
-  const ttsModel = models.find(m =>
-    m.type === LLMType.TTS &&
-    !m.discontinued &&
-    m.supportedVoices?.length > 0 &&
-    m.supportLanguages?.some(l => l.languageId === targetLang)
-  );
-
-  if (!sttModel || !processingModel || !ttsModel) {
-    throw new Error('Required models not available for specified languages');
+async function deployWithChain(projectId: string) {
+  // 1. Discover provisioning chains
+  const chains = await client.provisioningConfigs.list({ page: 1, pageSize: 50 });
+  if (chains.data.length === 0) {
+    throw new Error('No provisioning chains available');
   }
 
-  console.log('Using STT:', `${sttModel.proprietor}/${sttModel.provider_model_id}`);
-  console.log('Using Processing:', `${processingModel.proprietor}/${processingModel.provider_model_id}`);
-  console.log('Using TTS:', `${ttsModel.proprietor}/${ttsModel.provider_model_id}`);
+  const chain = chains.data[0];
+  console.log(`Using chain: ${chain.chainName} (${chain.id})`);
 
-  // 2. Get voice for target language
-  const voice = ttsModel.supportedVoices!.find(v => v.isDefault) || ttsModel.supportedVoices![0];
+  // 2. Inspect the chain's models
+  const sttModel = await client.supportModels.get(chain.sttConfig.modelId);
+  const ttsModel = await client.supportModels.get(chain.ttsConfig.modelId);
+  console.log(`STT: ${sttModel.name} [${chain.sttConfig.defaultLanguage}]`);
+  console.log(`TTS: ${ttsModel.name}, voice ${chain.ttsConfig.voiceId}`);
 
-  // 3. Create translation chain
-  const chain = await client.provisioningConfigs.create({
-    chainName: `translation-${sourceLang}-to-${targetLang}-${Date.now()}`,
-    description: `Real-time ${sourceLang} to ${targetLang} translation`,
-    sttConfig: {
-      providerType: sttModel.proprietor as SupportedProprietor,
-      providerModelId: sttModel.provider_model_id!,
-      languageId: sourceLang
-    },
-    processingConfig: {
-      providerType: processingModel.proprietor as SupportedProprietor,
-      providerModelId: processingModel.provider_model_id!
-    },
-    ttsConfig: {
-      providerType: ttsModel.proprietor as SupportedProprietor,
-      providerModelId: ttsModel.provider_model_id!,
-      languageId: targetLang,
-      voiceId: voice.voiceId
-    },
-    isTranslation: true
+  for (const model of [sttModel, ttsModel]) {
+    if (model.discontinued) {
+      console.warn(`Warning: ${model.name} is discontinued`);
+    }
+  }
+
+  // 3. Resolve the agent stage
+  const agent = await client.agentConfigs.get(chain.agentConfigurationId);
+  console.log('Agent:', agent.name);
+
+  // 4. Pick a calls channel
+  const channels = await client.deploymentChannels.listByType(DeploymentType.CALLS);
+  if (channels.data.length === 0) {
+    throw new Error('No calls channel available');
+  }
+  const channel = channels.data[0];
+
+  // 5. Create the chained deployment
+  const deployment = await client.deploymentConfigs.createChain({
+    projectId,
+    deploymentChannelId: channel.id,
+    agentConfigurationId: chain.agentConfigurationId,
+    instructionConfigurationId: agent.instructionConfigurationId,
+    provisioningConfigChainId: chain.id,
+    deploymentStatus: DeploymentStatus.PENDING,
+    deploymentName: `${agent.name} via ${chain.chainName}`,
   });
+  console.log('Deployment created:', deployment.id);
 
-  console.log('Translation chain created:', chain.id);
-  return chain;
+  // 6. Retrieve and verify
+  const retrieved = await client.deploymentConfigs.get(deployment.id);
+  console.log('Provisioning type:', retrieved.provisioningType);
+  console.log('Chain ID:', retrieved.provisioningConfigChainId);
+  console.log('Status:', retrieved.deploymentStatus);
+
+  return retrieved;
 }
 
-// Create English to Spanish translation chain
-createTranslationChain('en-US', 'es-ES').catch(console.error);
+deployWithChain(process.env.WIIL_PROJECT_ID!).catch((error) => {
+  if (error instanceof WiilAPIError) {
+    console.error(`API error (${error.statusCode}): ${error.message}`);
+  } else {
+    throw error;
+  }
+});
 ```
 
 ## Best Practices
 
-1. **Verify model availability** - Always check that STT, Processing, and TTS models are available and not discontinued before creating chains.
+1. **Look up chains by name** - Use `getByChainName()` for stable, readable
+   references in configuration, and `get()` when you already store the chain ID.
 
-2. **Use valid provider/model combinations** - The `providerType` and `providerModelId` must match entries in the support models registry.
+2. **Match the agent to the chain** - Use the chain's `agentConfigurationId`
+   (and that agent's `instructionConfigurationId`) when creating a chained
+   deployment.
 
-3. **Use multilingual TTS models** - For translation, use models that support multiple languages (e.g., `eleven_multilingual_v2`).
+3. **Verify chain models** - Resolve `sttConfig.modelId` and `ttsConfig.modelId`
+   with `client.supportModels.get()` and avoid chains whose models are
+   `discontinued`.
 
-4. **Match languages correctly** - STT `languageId` should be the source language, TTS `languageId` should be the target language.
+4. **Check voices** - Unless `isCustomVoice` is `true`, the chain's `voiceId`
+   should appear in the TTS model's `supportedVoices`.
 
-5. **Use descriptive chain names** - Chain names should clearly indicate the translation direction (e.g., 'translation-en-to-es').
-
-6. **Validate models before use** - The SDK validates models against the support registry before creating chains.
+5. **Start chained deployments as pending** - `createChain` only accepts
+   `deploymentStatus: 'pending'`.
 
 ## Troubleshooting
 
-### Unsupported Model
+### Chain Not Found
 
 **Error:**
-```
-WiilValidationError: Unsupported STT model: Deepgram/invalid-model. Please verify the model is available in the support registry.
+
+```text
+WiilAPIError: Provisioning configuration not found
 ```
 
-**Solution:**
-Verify the model exists in the support registry:
+**Solution:** List the chains available to your organization and use an
+existing ID or name:
 
 ```typescript
-const models = await client.supportModels.list();
-const sttModels = models.filter(m => m.type === LLMType.STT && !m.discontinued);
-
-console.log('Available STT models:');
-sttModels.forEach(m => {
-  console.log(`  ${m.proprietor}/${m.provider_model_id}: ${m.name}`);
-});
+try {
+  const chain = await client.provisioningConfigs.getByChainName('my-chain');
+  console.log('Found chain:', chain.id);
+} catch (error) {
+  if (error instanceof WiilAPIError) {
+    console.error(`Lookup failed (${error.statusCode}): ${error.message}`);
+    const chains = await client.provisioningConfigs.list();
+    chains.data.forEach((c) => console.log(`  ${c.id}: ${c.chainName}`));
+  }
+}
 ```
 
 ### Invalid Voice ID
 
 **Error:**
-```
+
+```text
 WiilValidationError: Voice ID not found for TTS model
 ```
 
-**Solution:**
-Use a voice ID from the TTS model's supported voices:
+**Solution:** Compare the chain's voice with the TTS model's supported voices:
 
 ```typescript
-const ttsModel = models.find(m =>
-  m.type === LLMType.TTS &&
-  m.supportedVoices?.length > 0
-);
+const ttsModel = await client.supportModels.get(chain.ttsConfig.modelId);
 
-if (ttsModel?.supportedVoices) {
+if (!chain.ttsConfig.isCustomVoice && ttsModel.supportedVoices) {
   console.log('Available voices:');
-  ttsModel.supportedVoices.forEach(v => {
-    console.log(`  ${v.voiceId}: ${v.name} (default: ${v.isDefault})`);
-  });
+  ttsModel.supportedVoices.forEach((v) => console.log(`  ${v.voiceId}: ${v.name}`));
 }
 ```
 
-### Missing Required Configuration
+### Unsupported Model
 
 **Error:**
-```
-WiilValidationError: isTranslation is required
+
+```text
+WiilValidationError: Unsupported STT model: provider/model-id
 ```
 
-**Solution:**
-Ensure all required fields are provided:
+**Solution:** Check a provider model against the support registry with
+`isSupported()`:
 
 ```typescript
-const chain = await client.provisioningConfigs.create({
-  chainName: 'my-translation-chain',
-  sttConfig: {
-    providerType: SupportedProprietor.DEEPGRAM,
-    providerModelId: 'nova-2',
-    languageId: 'en-US',  // Required for translation
-  },
-  processingConfig: {
-    providerType: SupportedProprietor.OPENAI,
-    providerModelId: 'gpt-4o',
-  },
-  ttsConfig: {
-    providerType: SupportedProprietor.ELEVENLABS,
-    providerModelId: 'eleven_multilingual_v2',
-    languageId: 'es-ES',  // Required for translation
-  },
-  isTranslation: true,  // Required!
-});
+const supported = await client.supportModels.isSupported('Deepgram', 'nova-2');
+console.log('Model supported:', supported);
 ```
+
+### Chained Deployment Rejected
+
+`createChain` requires `provisioningConfigChainId` and
+`deploymentStatus: 'pending'`. Any other `deploymentStatus` value fails local
+validation before the request is sent. For a deployment without a chain, use
+`client.deploymentConfigs.create()` instead.

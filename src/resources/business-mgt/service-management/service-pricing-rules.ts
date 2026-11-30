@@ -31,16 +31,23 @@ const BATCH_LIMIT = 50;
  * ```typescript
  * const client = new WiilClient({ apiKey: 'your-api-key' });
  *
- * // Create a weekend discount rule
+ * // Create a weekend pricing rule
  * const rule = await client.servicePricingRules.create({
  *   name: 'Weekend Special',
+ *   applyLevel: PricingRuleApplyLevel.ITEM,
+ *   isStackable: true,
+ *   priority: 0,
  *   condition: {
  *     daysOfWeek: [0, 6], // Sunday and Saturday
- *     allServices: true
+ *     allServices: true,
+ *     serviceIdsAny: [],
+ *     serviceIdsAll: [],
+ *     channel: PricingChannel.ALL
  *   },
  *   action: {
- *     adjustmentType: 'PERCENTAGE',
- *     adjustmentValue: -15 // 15% discount
+ *     adjustmentType: PricingRuleAdjustmentType.PERCENTAGE,
+ *     adjustmentValue: 15, // 15%
+ *     currency: 'USD'
  *   },
  *   isActive: true
  * });
@@ -78,16 +85,23 @@ export class ServicePricingRulesResource {
    * ```typescript
    * const rule = await client.servicePricingRules.create({
    *   name: 'Happy Hour',
+   *   applyLevel: PricingRuleApplyLevel.ITEM,
    *   condition: {
    *     daysOfWeek: [1, 2, 3, 4, 5],
    *     startMinute: 960, // 4 PM
    *     endMinute: 1080, // 6 PM
-   *     allServices: true
+   *     allServices: true,
+   *     serviceIdsAny: [],
+   *     serviceIdsAll: [],
+   *     channel: PricingChannel.ALL
    *   },
    *   action: {
-   *     adjustmentType: 'PERCENTAGE',
-   *     adjustmentValue: -20
+   *     adjustmentType: PricingRuleAdjustmentType.PERCENTAGE,
+   *     adjustmentValue: 20,
+   *     currency: 'USD'
    *   },
+   *   effectiveFrom: 1735689600, // Unix seconds
+   *   effectiveTo: 1767225599,
    *   priority: 10,
    *   isStackable: false,
    *   isActive: true
@@ -124,36 +138,6 @@ export class ServicePricingRulesResource {
   }
 
   /**
-   * Retrieves service pricing rules by location.
-   *
-   * @param locationId - Location ID (null for global rules)
-   * @param params - Optional pagination parameters
-   * @returns Promise resolving to paginated list of pricing rules
-   *
-   * @throws {@link WiilAPIError} - When the API returns an error
-   * @throws {@link WiilNetworkError} - When network communication fails
-   *
-   * @example
-   * ```typescript
-   * const rules = await client.servicePricingRules.getByLocation('loc_123');
-   * console.log(`Found ${rules.meta.totalCount} rules for location`);
-   * ```
-   */
-  public async getByLocation(
-    locationId: string,
-    params?: Partial<PaginationRequest>
-  ): Promise<PaginatedResultType<ServicePricingRule>> {
-    const queryParams = new URLSearchParams();
-
-    if (params?.page) queryParams.append('page', params.page.toString());
-    if (params?.pageSize) queryParams.append('pageSize', params.pageSize.toString());
-
-    const path = `${this.resource_path}/by-location/${locationId}${queryParams.toString() ? `?${queryParams.toString()}` : ''}`;
-
-    return this.http.get<PaginatedResultType<ServicePricingRule>>(path);
-  }
-
-  /**
    * Updates an existing service pricing rule.
    *
    * @param data - Service pricing rule update data (must include id)
@@ -168,10 +152,8 @@ export class ServicePricingRulesResource {
    * const updated = await client.servicePricingRules.update({
    *   id: 'rule_123',
    *   name: 'Extended Happy Hour',
-   *   condition: {
-   *     startMinute: 900, // 3 PM
-   *     endMinute: 1140 // 7 PM
-   *   }
+   *   priority: 5,
+   *   effectiveTo: 1798761599 // Unix seconds
    * });
    * console.log('Updated rule:', updated.name);
    * ```
@@ -254,13 +236,21 @@ export class ServicePricingRulesResource {
    * const rules = await client.servicePricingRules.createBatch([
    *   {
    *     name: 'Monday Special',
-   *     condition: { daysOfWeek: [1], allServices: true },
-   *     action: { adjustmentType: 'PERCENTAGE', adjustmentValue: -10 }
+   *     applyLevel: PricingRuleApplyLevel.ITEM,
+   *     isStackable: true,
+   *     priority: 0,
+   *     condition: { daysOfWeek: [1], allServices: true, serviceIdsAny: [], serviceIdsAll: [], channel: PricingChannel.ALL },
+   *     action: { adjustmentType: PricingRuleAdjustmentType.PERCENTAGE, adjustmentValue: 10, currency: 'USD' },
+   *     isActive: true
    *   },
    *   {
    *     name: 'Tuesday Special',
-   *     condition: { daysOfWeek: [2], allServices: true },
-   *     action: { adjustmentType: 'PERCENTAGE', adjustmentValue: -10 }
+   *     applyLevel: PricingRuleApplyLevel.ITEM,
+   *     isStackable: true,
+   *     priority: 0,
+   *     condition: { daysOfWeek: [2], allServices: true, serviceIdsAny: [], serviceIdsAll: [], channel: PricingChannel.ALL },
+   *     action: { adjustmentType: PricingRuleAdjustmentType.PERCENTAGE, adjustmentValue: 10, currency: 'USD' },
+   *     isActive: true
    *   }
    * ]);
    * console.log(`Created ${rules.data.length} pricing rules`);

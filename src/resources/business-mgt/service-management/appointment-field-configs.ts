@@ -18,10 +18,10 @@ import { HttpClient } from '../../../client/HttpClient';
  * Resource class for managing appointment field configurations in the WIIL Platform.
  *
  * @remarks
- * Provides methods for creating, retrieving, updating, and listing appointment
- * field configurations. These define organization-level field libraries for
- * appointment booking forms, including field definitions, groupings, and
- * customer data reuse settings.
+ * Provides methods for creating, retrieving, updating, deleting, and listing
+ * appointment field configurations. These define organization-level field
+ * libraries for appointment booking forms, including field definitions,
+ * groupings, and customer data reuse settings.
  * All methods require proper authentication via API key.
  *
  * @example
@@ -31,7 +31,7 @@ import { HttpClient } from '../../../client/HttpClient';
  * // Create a field configuration
  * const config = await client.appointmentFieldConfigs.create({
  *   fields: [
- *     { fieldKey: 'allergies', fieldType: 'text', label: 'Allergies' },
+ *     { fieldKey: 'allergies', fieldType: 'text', label: 'Allergies', groupKey: 'medical' },
  *     { fieldKey: 'notes', fieldType: 'textarea', label: 'Special Notes' }
  *   ],
  *   groups: [
@@ -73,13 +73,20 @@ export class AppointmentFieldConfigsResource {
    * const config = await client.appointmentFieldConfigs.create({
    *   fields: [
    *     {
-   *       fieldKey: 'hairLength',
+   *       fieldKey: 'hair_length',
    *       fieldType: 'select',
    *       label: 'Hair Length',
-   *       options: ['Short', 'Medium', 'Long']
+   *       options: [
+   *         { value: 'short', label: 'Short' },
+   *         { value: 'medium', label: 'Medium' },
+   *         { value: 'long', label: 'Long' }
+   *       ]
    *     }
    *   ],
-   *   reuseDetails: true
+   *   groups: [],
+   *   reuseDetails: true,
+   *   ensureEmail: false,
+   *   ensurePhone: false
    * });
    * ```
    */
@@ -112,93 +119,6 @@ export class AppointmentFieldConfigsResource {
   }
 
   /**
-   * Retrieves appointment field configurations with email requirement.
-   *
-   * @param params - Optional pagination parameters
-   * @returns Promise resolving to paginated list of appointment field configs
-   *
-   * @throws {@link WiilAPIError} - When the API returns an error
-   * @throws {@link WiilNetworkError} - When network communication fails
-   *
-   * @example
-   * ```typescript
-   * const configs = await client.appointmentFieldConfigs.getWithEmailRequired();
-   * console.log(`Found ${configs.meta.totalCount} configs requiring email`);
-   * ```
-   */
-  public async getWithEmailRequired(
-    params?: Partial<PaginationRequest>
-  ): Promise<PaginatedResultType<AppointmentFieldConfig>> {
-    const queryParams = new URLSearchParams();
-    queryParams.append('ensureEmail', 'true');
-
-    if (params?.page) queryParams.append('page', params.page.toString());
-    if (params?.pageSize) queryParams.append('pageSize', params.pageSize.toString());
-
-    const path = `${this.resource_path}/with-email-required?${queryParams.toString()}`;
-
-    return this.http.get<PaginatedResultType<AppointmentFieldConfig>>(path);
-  }
-
-  /**
-   * Retrieves appointment field configurations with phone requirement.
-   *
-   * @param params - Optional pagination parameters
-   * @returns Promise resolving to paginated list of appointment field configs
-   *
-   * @throws {@link WiilAPIError} - When the API returns an error
-   * @throws {@link WiilNetworkError} - When network communication fails
-   *
-   * @example
-   * ```typescript
-   * const configs = await client.appointmentFieldConfigs.getWithPhoneRequired();
-   * console.log(`Found ${configs.meta.totalCount} configs requiring phone`);
-   * ```
-   */
-  public async getWithPhoneRequired(
-    params?: Partial<PaginationRequest>
-  ): Promise<PaginatedResultType<AppointmentFieldConfig>> {
-    const queryParams = new URLSearchParams();
-    queryParams.append('ensurePhone', 'true');
-
-    if (params?.page) queryParams.append('page', params.page.toString());
-    if (params?.pageSize) queryParams.append('pageSize', params.pageSize.toString());
-
-    const path = `${this.resource_path}/with-phone-required?${queryParams.toString()}`;
-
-    return this.http.get<PaginatedResultType<AppointmentFieldConfig>>(path);
-  }
-
-  /**
-   * Retrieves appointment field configurations with reuse details enabled.
-   *
-   * @param params - Optional pagination parameters
-   * @returns Promise resolving to paginated list of appointment field configs
-   *
-   * @throws {@link WiilAPIError} - When the API returns an error
-   * @throws {@link WiilNetworkError} - When network communication fails
-   *
-   * @example
-   * ```typescript
-   * const configs = await client.appointmentFieldConfigs.getWithReuseEnabled();
-   * console.log(`Found ${configs.meta.totalCount} configs with reuse enabled`);
-   * ```
-   */
-  public async getWithReuseEnabled(
-    params?: Partial<PaginationRequest>
-  ): Promise<PaginatedResultType<AppointmentFieldConfig>> {
-    const queryParams = new URLSearchParams();
-    queryParams.append('reuseDetails', 'true');
-
-    if (params?.page) queryParams.append('page', params.page.toString());
-    if (params?.pageSize) queryParams.append('pageSize', params.pageSize.toString());
-
-    const path = `${this.resource_path}/with-reuse-enabled?${queryParams.toString()}`;
-
-    return this.http.get<PaginatedResultType<AppointmentFieldConfig>>(path);
-  }
-
-  /**
    * Updates an existing appointment field configuration.
    *
    * @param data - Appointment field config update data (must include id)
@@ -213,7 +133,12 @@ export class AppointmentFieldConfigsResource {
    * const updated = await client.appointmentFieldConfigs.update({
    *   id: 'afc_123',
    *   fields: [
-   *     { fieldKey: 'allergies', fieldType: 'text', label: 'Known Allergies', required: true }
+   *     {
+   *       fieldKey: 'allergies',
+   *       fieldType: 'text',
+   *       label: 'Known Allergies',
+   *       validation: { required: true }
+   *     }
    *   ],
    *   ensureEmail: true
    * });

@@ -13,8 +13,10 @@ The WIIL Platform provides three distinct reservation systems, each with special
 | Type | Use Case | Duration Unit | Key Fields |
 |------|----------|---------------|------------|
 | **Table** | Restaurants, dining | Minutes | `time`, `duration`, `personsNumber`, `floorPlanId` |
-| **Room** | Hotels, accommodations | Nights | `checkIn`, `checkOut`, `nights`, `ratePerNight`, `guestId` |
-| **Rental** | Equipment, vehicles, spaces | Hours/Minutes | `startAt`, `endAt`, `tierId`, `payment` |
+| **Room** | Hotels, accommodations | Nights | `checkIn`, `checkOut`, `nights`, `ratePerNight`, `primaryGuestId` |
+| **Rental** | Equipment, vehicles, spaces | Hours/Minutes | `startAt`, `endAt`, `pricingSnapshot`, `pricingOptionId`, `payment` |
+
+Reservation timestamps (`time`, `checkIn`/`checkOut`, `startAt`/`endAt`) are UTC seconds. `paymentStatus` is managed by the server and returned on every reservation. Room and rental reservations also carry a server-managed `amountPaid`, which is null or absent until a payment has been applied; table reservations have no `amountPaid`. Neither field is accepted on create or update. `paymentLinkRequested` sends the customer a payment link when the reservation is created and is accepted on create only.
 
 Each type has its own SDK resource:
 - `client.tableReservations`
@@ -37,6 +39,8 @@ Table reservations require a floor plan with sections and tables.
 
 ### Create a Floor Plan
 
+`createDefinition` creates the floor plan, its sections, and their table placements in one request. A section's `capacity` must equal the sum of its tables' `maxParty`, and the floor plan's `capacity` must equal the sum of its section capacities. To change table placements later, update the section's `tables` with `client.floorPlanSections.update(...)`.
+
 ```typescript
 import { WiilClient } from 'wiil-js';
 import { CanvasUnit, TableShape } from 'wiil-core-js';
@@ -44,15 +48,16 @@ import { CanvasUnit, TableShape } from 'wiil-core-js';
 const client = new WiilClient({ apiKey: process.env.WIIL_API_KEY! });
 
 const floorPlan = await client.floorPlans.createDefinition({
+  locationId: 'loc_123',
   name: 'Main Dining Room',
-  description: 'Primary dining area with 10 tables',
-  capacity: 40,
+  description: 'Primary dining area with 4 tables',
+  capacity: 24, // 16 + 8
   canvasDimensions: { width: 800, height: 600, unit: CanvasUnit.PX },
   isActive: true,
   sections: [
     {
       name: 'Window Section',
-      capacity: 16,
+      capacity: 16, // 4 + 6 + 6
       color: '#4A90D9',
       isActive: true,
       sortOrder: 1,
@@ -94,7 +99,7 @@ const floorPlan = await client.floorPlans.createDefinition({
     },
     {
       name: 'Main Floor',
-      capacity: 24,
+      capacity: 8,
       color: '#7B68EE',
       isActive: true,
       sortOrder: 2,
@@ -144,20 +149,22 @@ slotResponse.slots.forEach((slot: ReservationCandidateSlot, idx) => {
 ### Create Table Reservation
 
 ```typescript
-import { CreateTableReservationSchema } from 'wiil-core-js';
+import { ReservationStatus } from 'wiil-core-js';
 
 const slot = slotResponse.slots.find(s => s.isAvailable);
 if (!slot) throw new Error('No available slots');
 
 // Use slot time directly - API expects UTC seconds
 const reservation = await client.tableReservations.create({
-  resourceId: floorPlan.id,
+  resourceId: slot.resourceId,
   customerId: 'cust_123',
   floorPlanId: floorPlan.id,
   time: slot.startTimeUtcSec,
   duration: 120,
   personsNumber: 4,
+  status: ReservationStatus.PENDING,
   isVip: false,
+  paymentLinkRequested: false, // create-only
   notes: 'Anniversary dinner - window table preferred',
 });
 
@@ -175,6 +182,7 @@ console.log(`Reservation: ${reservation.id}`);
 console.log(`Customer: ${reservation.customerId}`);
 console.log(`Time: ${new Date(reservation.time * 1000).toLocaleString()}`);
 console.log(`Status: ${reservation.status}`);
+console.log(`Payment: ${reservation.paymentStatus}`);
 ```
 
 ### List Table Reservations
@@ -191,8 +199,6 @@ result.data.forEach(res => {
 ### Update Table Reservation
 
 ```typescript
-import { UpdateTableReservationSchema } from 'wiil-core-js';
-
 const updated = await client.tableReservations.update(reservation.id, {
   id: reservation.id,
   personsNumber: 6,
@@ -229,16 +235,25 @@ Room reservations are for hotels and accommodations, with check-in/check-out dat
 ### Create Room Resource
 
 ```typescript
-import { ResourceType, ResourceInstanceStatus } from 'wiil-core-js';
+import { ResourceType, ResourceInstanceStatus, ServiceDepositStrategy } from 'wiil-core-js';
 
+// Rooms use `occupancy` capacity and `dayOfWeek` pricing.
+// Every resource type except table needs at least one instance.
 const roomResource = await client.reservationResources.create({
   name: 'Deluxe Ocean Suite',
   resourceType: ResourceType.ROOM,
-  capacity: 4,
+  capacityConfig: { kind: 'occupancy', standard: 2, max: 4, extraFee: 25 },
+  pricing: {
+    kind: 'dayOfWeek',
+    currency: 'USD',
+    rates: { mon: 299, tue: 299, wed: 299, thu: 299, fri: 349, sat: 349, sun: 299 },
+  },
+  depositStrategy: ServiceDepositStrategy.FIXED,
+  depositValue: 299,
+  taxRuleIds: ['tax_rule_lodging'],
   isAvailable: true,
   amenities: ['WiFi', 'Air Conditioning', 'Mini Bar', 'Ocean View'],
   checklistTemplate: [],
-  applicableTierIds: [],
   instances: [
     { name: 'Room 101', code: 'R101', status: ResourceInstanceStatus.AVAILABLE, isAvailable: true },
     { name: 'Room 102', code: 'R102', status: ResourceInstanceStatus.AVAILABLE, isAvailable: true },
@@ -248,14 +263,176 @@ const roomResource = await client.reservationResources.create({
 console.log(`Room Resource Created: ${roomResource.id}`);
 ```
 
+### Room Rate Plans and Calendars
+
+Room rate plans are associated with room resources through bindings. Rate calendars store nightly prices by occupancy, while inventory calendars store rooms available to sell. Updates replace the selected bindings or date window.
+
+```typescript
+import { RoomMealPlan } from 'wiil-core-js';
+
+const ratePlan = await client.roomRatePlans.create({
+  locationId: 'loc_123',
+  code: 'FLEX-BB',
+  name: 'Flexible with Breakfast',
+  currency: 'USD',
+  mealPlan: RoomMealPlan.BREAKFAST_INCLUDED,
+});
+
+await client.roomRatePlans.replaceResources(ratePlan.id, [
+  { resourceId: roomResource.id, locationId: 'loc_123' },
+]);
+
+await client.roomRatePlans.replaceCalendar(
+  ratePlan.id,
+  '2026-07-01',
+  '2026-07-03',
+  [
+    {
+      resourceId: roomResource.id,
+      stayDate: '2026-07-01',
+      currency: 'USD',
+      occupancyRates: [{ occupancy: 2, amountBeforeTax: 299 }],
+      // Each entry needs a full restrictions object
+      restrictions: {
+        minimumLengthOfStay: 1,
+        minimumAdvanceBookingDays: 0,
+        closedToArrival: false,
+        closedToDeparture: false,
+        stopSell: false,
+      },
+    },
+  ]
+);
+
+await client.reservationResources.replaceInventoryCalendar(
+  roomResource.id,
+  '2026-07-01',
+  '2026-07-03',
+  [{ stayDate: '2026-07-01', roomsToSell: 2, outOfServiceCount: 0, oversellLimit: 0, isClosed: false }]
+);
+```
+
+### Room Reservation Groups
+
+Use a room reservation group to associate multiple reservations with one booking. Replacing members submits the complete reservation-ID list; use an empty array to remove all members.
+
+```typescript
+const group = await client.roomReservationGroups.create({
+  locationId: 'loc_123',
+  primaryContactId: 'customer_123',
+  notes: 'Family booking',
+});
+
+await client.roomReservationGroups.replaceMembers(group.id, [
+  'reservation_123',
+  'reservation_456',
+]);
+
+const members = await client.roomReservationGroups.getMembers(group.id);
+const loadedGroup = await client.roomReservationGroups.get(group.id);
+
+await client.roomReservationGroups.update({
+  id: group.id,
+  notes: 'Updated family booking',
+});
+```
+
+### Room Reservation Occupants
+
+The replacement list must include the reservation's primary guest and cannot exceed its party size. The API verifies that each customer belongs to the caller's organization.
+
+```typescript
+import { RoomReservationOccupantRole } from 'wiil-core-js';
+
+const occupants = await client.roomReservations.replaceOccupants('reservation_123', [
+  { customerId: 'customer_primary', role: RoomReservationOccupantRole.PRIMARY },
+  { customerId: 'customer_additional' },
+]);
+
+const currentOccupants = await client.roomReservations.getOccupants('reservation_123');
+const customerStays = await client.roomReservationOccupants.getByCustomer(
+  'customer_primary',
+  { page: 1, pageSize: 20, includeDeleted: false },
+);
+```
+
+### Bootstrap a Resource Catalog
+
+Use the bootstrap endpoint to create a table floor plan and its sections and table placements in one request. The API returns the created floor plan IDs.
+
+```typescript
+import { ResourceType, CanvasUnit, TableShape } from 'wiil-core-js';
+
+const catalog = await client.reservationResources.bootstrap({
+  proposal: {
+    catalogType: ResourceType.TABLE,
+    floorPlans: [{
+      locationId: 'loc_123',
+      name: 'Main floor',
+      description: 'Dining room seating',
+      canvasDimensions: { width: 1000, height: 800, unit: CanvasUnit.PX },
+      capacity: 4,
+      sections: [{
+        name: 'Dining',
+        capacity: 4,
+        color: '#336699',
+        tables: [{
+          number: '1',
+          x: 100,
+          y: 120,
+          width: 80,
+          height: 80,
+          shape: TableShape.SQUARE,
+          minParty: 1,
+          maxParty: 4,
+          combinableWith: [],
+        }],
+      }],
+    }],
+  },
+});
+
+console.log('Created floor plans:', catalog.floorPlanIds);
+```
+
+### Host-Stand Seating
+
+Seat a walk-in party at available table placements, or add a party to the location waitlist. Use the floor view to refresh table and waitlist state.
+
+```typescript
+const seated = await client.seating.seat({
+  party: { walkIn: { partySize: 2, partyName: 'Taylor' } },
+  tablePlacementIds: ['table_placement_123'],
+});
+
+const waiting = await client.seating.joinWaitlist({
+  locationId: 'loc_123',
+  partySize: 3,
+  partyName: 'Morgan',
+});
+
+const floor = await client.seating.getFloor('loc_123');
+console.log(seated.tab.id, waiting.id, floor.sections.length);
+```
+
+### Filter Maintenance Blocks by Location
+
+Date-range maintenance searches can be restricted to a location while retaining pagination.
+
+```typescript
+const now = Math.floor(Date.now() / 1000);
+const blocks = await client.maintenanceBlocks.getByDateRange(
+  now,
+  now + 7 * 24 * 60 * 60,
+  { page: 1, pageSize: 20 },
+  'loc_123',
+);
+```
+
 ### Create Room Reservation
 
 ```typescript
-import { 
-  CreateRoomReservationSchema, 
-  ReservationStatus, 
-  PaymentStatus 
-} from 'wiil-core-js';
+import { ReservationStatus } from 'wiil-core-js';
 
 // API expects UTC seconds
 const nowSec = Math.floor(Date.now() / 1000);
@@ -264,7 +441,7 @@ const checkOut = checkIn + (3 * 24 * 60 * 60); // 3 nights later
 
 const roomReservation = await client.roomReservations.create({
   resourceId: roomResource.id,
-  guestId: 'cust_456',
+  primaryGuestId: 'cust_456',
   personsNumber: 2,
   checkIn: checkIn,
   checkOut: checkOut,
@@ -277,7 +454,7 @@ const roomReservation = await client.roomReservations.create({
   ],
   totalWithTax: 980.67,
   deposit: 299.00,
-  paymentStatus: PaymentStatus.PENDING,
+  paymentLinkRequested: true, // create-only: send the guest a payment link
   notes: 'Late check-in requested around 10 PM',
 });
 
@@ -285,6 +462,7 @@ console.log(`Room Reservation Created: ${roomReservation.id}`);
 console.log(`Check-in: ${new Date(roomReservation.checkIn * 1000).toLocaleDateString()}`);
 console.log(`Check-out: ${new Date(roomReservation.checkOut * 1000).toLocaleDateString()}`);
 console.log(`Total: $${roomReservation.totalWithTax}`);
+console.log(`Payment: ${roomReservation.paymentStatus}`); // server-managed
 ```
 
 ### Get Room Reservation
@@ -292,13 +470,23 @@ console.log(`Total: $${roomReservation.totalWithTax}`);
 ```typescript
 const roomRes = await client.roomReservations.get('reservation_123');
 
-console.log(`Guest: ${roomRes.guestId}`);
+console.log(`Guest: ${roomRes.primaryGuestId}`);
 console.log(`Nights: ${roomRes.nights}`);
 console.log(`Total: $${roomRes.totalWithTax}`);
 console.log(`Deposit: $${roomRes.deposit}`);
+console.log(`Payment: ${roomRes.paymentStatus} (paid: ${roomRes.amountPaid ?? 0})`);
 ```
 
-### Get Room Reservations by Guest
+### Get Room Reservations by Check-in Range
+
+```typescript
+const nowSec = Math.floor(Date.now() / 1000);
+const upcoming = await client.roomReservations.getByCheckInRange(nowSec, nowSec + 7 * 24 * 60 * 60);
+
+console.log(`${upcoming.data.length} check-ins in the next 7 days`);
+```
+
+### Get Room Reservations by Primary Guest
 
 ```typescript
 const guestReservations = await client.roomReservations.getByGuest('cust_456');
@@ -328,8 +516,6 @@ console.log(`Total Room Reservations: ${result.data.length}`);
 ### Update Room Reservation
 
 ```typescript
-import { UpdateRoomReservationSchema } from 'wiil-core-js';
-
 const updated = await client.roomReservations.update(roomReservation.id, {
   id: roomReservation.id,
   personsNumber: 3,
@@ -343,8 +529,6 @@ console.log(`Updated deposit: $${updated.deposit}`);
 ### Cancel Room Reservation
 
 ```typescript
-import { ReservationStatus } from 'wiil-core-js';
-
 const cancelled = await client.roomReservations.cancel(
   roomReservation.id,
   'Change of travel plans'
@@ -369,16 +553,28 @@ Rental reservations are for equipment, vehicles, or spaces with hourly/daily rat
 ### Create Rental Resource
 
 ```typescript
-import { ResourceType, ResourceInstanceStatus } from 'wiil-core-js';
+import { ResourceType, ResourceInstanceStatus, ServiceDepositStrategy } from 'wiil-core-js';
 
+// Rentals use `single` capacity and either `rentalHourly` or `rentalFixed` pricing.
 const rentalResource = await client.reservationResources.create({
   name: 'Mountain Bike - Premium',
   resourceType: ResourceType.RENTAL,
-  capacity: 1,
+  capacityConfig: { kind: 'single', value: 1, weightLimit: 120 },
+  pricing: {
+    kind: 'rentalHourly',
+    currency: 'USD',
+    pricePerHour: 18.75,
+    minimumDurationMinutes: 60,
+    maximumDurationMinutes: 480,
+    incrementMinutes: 30,
+  },
+  depositStrategy: ServiceDepositStrategy.FIXED,
+  depositValue: 200,
   isAvailable: true,
   amenities: ['Helmet included', 'Lock included'],
-  checklistTemplate: [],
-  applicableTierIds: [],
+  checklistTemplate: [
+    { id: 'chk_helmet', label: 'Helmet handed over', required: true, phase: 'pickup' },
+  ],
   instances: [
     { name: 'Bike #001', code: 'MTB-001', status: ResourceInstanceStatus.AVAILABLE, isAvailable: true },
     { name: 'Bike #002', code: 'MTB-002', status: ResourceInstanceStatus.AVAILABLE, isAvailable: true },
@@ -397,6 +593,8 @@ const tomorrow = new Date();
 tomorrow.setDate(tomorrow.getDate() + 1);
 const localDate = tomorrow.toISOString().split('T')[0];
 
+// Provide exactly one of durationMinutes (rentalHourly pricing)
+// or pricingOptionId (rentalFixed pricing).
 const slotResponse = await client.rentalReservations.getAvailableSlots({
   resourceType: ResourceType.RENTAL,
   localDate: localDate,
@@ -414,22 +612,25 @@ slotResponse.slots.forEach((slot: RentalCandidateSlot, idx) => {
 ### Create Rental Reservation
 
 ```typescript
-import { 
-  CreateRentalReservationSchema, 
-  RentalReservationStatus, 
-  DepositStatus 
-} from 'wiil-core-js';
+import { RentalReservationStatus, DepositStatus } from 'wiil-core-js';
 
 const slot = slotResponse.slots.find(s => s.isAvailable);
 if (!slot) throw new Error('No available rental slots');
 
-// Use slot times directly - API expects UTC seconds
+// Use slot times directly - API expects UTC seconds.
+// pricingSnapshot.durationMinutes must equal (endAt - startAt) / 60.
 const rentalReservation = await client.rentalReservations.create({
   resourceId: rentalResource.id,
   customerId: 'cust_789',
   startAt: slot.startTimeUtcSec,
   endAt: slot.endTimeUtcSec,
-  tierId: 'tier_standard',
+  pricingSnapshot: {
+    kind: 'hourly',
+    durationMinutes: slot.durationMinutes,
+    pricePerHour: 18.75,
+    quantityHours: slot.durationMinutes / 60,
+    rentalCharge: 75.00,
+  },
   status: RentalReservationStatus.UPCOMING,
   payment: {
     rentalCharge: 75.00,
@@ -437,8 +638,13 @@ const rentalReservation = await client.rentalReservations.create({
     depositStatus: DepositStatus.PENDING,
   },
   checklistCompletions: [],
+  paymentLinkRequested: true, // create-only
   notes: 'First-time renter, provide extra instructions',
 });
+
+// For rentalFixed pricing, query slots with pricingOptionId and pass the option:
+//   pricingOptionId: 'opt_half_day',
+//   pricingSnapshot: { kind: 'fixed', optionId: 'opt_half_day', optionName: 'Half Day', durationMinutes: 240, rentalCharge: 120 },
 
 console.log(`Rental Reservation Created: ${rentalReservation.id}`);
 console.log(`Pickup: ${new Date(rentalReservation.startAt * 1000).toLocaleString()}`);
@@ -473,6 +679,26 @@ const resourceRentals = await client.rentalReservations.getByResource(rentalReso
 console.log(`Resource has ${resourceRentals.data.length} reservations`);
 ```
 
+### Get Rental Reservations by Date Range
+
+```typescript
+const nowSec = Math.floor(Date.now() / 1000);
+const thisWeek = await client.rentalReservations.getByDateRange(nowSec, nowSec + 7 * 24 * 60 * 60);
+
+console.log(`${thisWeek.data.length} rentals this week`);
+```
+
+### Record a Return
+
+```typescript
+const returned = await client.rentalReservations.recordReturn(
+  rentalReservation.id,
+  Math.floor(Date.now() / 1000)
+);
+
+console.log(`Status: ${returned.status}`);
+```
+
 ### List Rental Reservations
 
 ```typescript
@@ -484,7 +710,7 @@ console.log(`Total Rental Reservations: ${result.data.length}`);
 ### Update Rental Reservation
 
 ```typescript
-import { UpdateRentalReservationSchema, DepositStatus } from 'wiil-core-js';
+import { DepositStatus } from 'wiil-core-js';
 
 const updated = await client.rentalReservations.update(rentalReservation.id, {
   id: rentalReservation.id,
@@ -503,8 +729,6 @@ console.log(`Deposit status: ${updated.payment.depositStatus}`);
 ### Cancel Rental Reservation
 
 ```typescript
-import { RentalReservationStatus } from 'wiil-core-js';
-
 const cancelled = await client.rentalReservations.cancel(
   rentalReservation.id,
   'Weather conditions not suitable'
@@ -596,7 +820,10 @@ const inst = await client.resourceInstances.get(instance.id);
 const resourceInstances = await client.resourceInstances.getByResource(roomResource.id);
 
 // Get instances by status
-const availableInstances = await client.resourceInstances.getByStatus(ResourceInstanceStatus.AVAILABLE);
+const inMaintenance = await client.resourceInstances.getByStatus(ResourceInstanceStatus.MAINTENANCE);
+
+// Get the available instances of a resource
+const availableInstances = await client.resourceInstances.getAvailable(roomResource.id);
 
 // List all instances
 const allInstances = await client.resourceInstances.list();
@@ -610,6 +837,13 @@ const updatedInst = await client.resourceInstances.update(instance.id, {
     { key: 'view', value: 'ocean' },
     { key: 'upgrade', value: 'premium' },
   ],
+});
+
+// Take an instance out of service (isAvailable must be false when status is not available)
+await client.resourceInstances.update(instance.id, {
+  id: instance.id,
+  status: ResourceInstanceStatus.OUT_OF_SERVICE,
+  isAvailable: false,
 });
 
 // Delete instance
@@ -628,13 +862,20 @@ const settings = await client.reservationSettings.create({
   locationId: 'loc_123',
   supportTableReservations: true,
   supportRoomReservations: true,
-  supportRentalReservations: false,
+  supportRentalReservations: true,
   table: {
     defaultDurationMinutes: 90,
     turnoverMinutes: 15,
     slotIntervalMinutes: 30,
     advanceBookingDays: 30,
     maxPartySize: 12,
+  },
+  rental: {
+    requireWaiver: true,
+    requireIdVerification: false,
+    defaultDepositPercent: 20,
+    // One fixed fee for rentals returned after the grace period; amount must be positive when enabled
+    lateFeePolicy: { enabled: true, graceMinutes: 15, amount: 25 },
   },
 });
 
@@ -647,12 +888,15 @@ const locationSettings = await client.reservationSettings.getByLocation('loc_123
 // List all settings
 const allSettings = await client.reservationSettings.list();
 
-// Update settings
+// Update settings (only supplied fields change; a supplied lateFeePolicy replaces the whole policy)
 const updated = await client.reservationSettings.update({
   id: settings.id,
   table: {
     advanceBookingDays: 60,
     maxPartySize: 20,
+  },
+  rental: {
+    lateFeePolicy: { enabled: true, graceMinutes: 30, amount: 40 },
   },
 });
 
@@ -664,17 +908,20 @@ await client.reservationSettings.delete(settings.id);
 
 ## Status Enums
 
-### Room Reservation Status
+### Table and Room Reservation Status
 
 ```typescript
 import { ReservationStatus } from 'wiil-core-js';
 
-// ReservationStatus.PENDING     - Awaiting confirmation
-// ReservationStatus.CONFIRMED   - Confirmed
-// ReservationStatus.CHECKED_IN  - Guest has arrived
-// ReservationStatus.CHECKED_OUT - Guest has departed
-// ReservationStatus.CANCELLED   - Reservation cancelled
-// ReservationStatus.NO_SHOW     - Guest did not arrive
+// ReservationStatus.PENDING    - Awaiting confirmation
+// ReservationStatus.CONFIRMED  - Confirmed
+// ReservationStatus.ARRIVED    - Guest has arrived
+// ReservationStatus.SEATED     - Party is seated (tables)
+// ReservationStatus.FINISHING  - Party is finishing (tables)
+// ReservationStatus.COMPLETED  - Reservation completed
+// ReservationStatus.NO_SHOW    - Guest did not arrive
+// ReservationStatus.CANCELLED  - Reservation cancelled
+// ReservationStatus.WAITLISTED - Table party waiting for a table
 ```
 
 ### Rental Reservation Status
@@ -682,10 +929,12 @@ import { ReservationStatus } from 'wiil-core-js';
 ```typescript
 import { RentalReservationStatus } from 'wiil-core-js';
 
-// RentalReservationStatus.UPCOMING   - Scheduled for future
-// RentalReservationStatus.ACTIVE     - Currently in use
-// RentalReservationStatus.COMPLETED  - Returned
-// RentalReservationStatus.CANCELLED  - Cancelled
+// RentalReservationStatus.UPCOMING    - Scheduled for future
+// RentalReservationStatus.PICKUP_SOON - Pickup is approaching
+// RentalReservationStatus.OUT         - Currently rented out
+// RentalReservationStatus.RETURNED    - Returned
+// RentalReservationStatus.OVERDUE     - Past the scheduled return
+// RentalReservationStatus.CANCELLED   - Cancelled
 ```
 
 ### Resource Instance Status
@@ -693,10 +942,12 @@ import { RentalReservationStatus } from 'wiil-core-js';
 ```typescript
 import { ResourceInstanceStatus } from 'wiil-core-js';
 
-// ResourceInstanceStatus.AVAILABLE   - Ready for booking
-// ResourceInstanceStatus.OCCUPIED    - Currently in use
-// ResourceInstanceStatus.MAINTENANCE - Under maintenance
-// ResourceInstanceStatus.RESERVED    - Reserved but not started
+// ResourceInstanceStatus.AVAILABLE      - Ready for booking
+// ResourceInstanceStatus.RESERVED       - Reserved but not started
+// ResourceInstanceStatus.OCCUPIED       - Currently in use
+// ResourceInstanceStatus.MAINTENANCE    - Under maintenance
+// ResourceInstanceStatus.CLEANING       - Being cleaned
+// ResourceInstanceStatus.OUT_OF_SERVICE - Not in service
 ```
 
 ---
@@ -709,6 +960,7 @@ import {
   CanvasUnit, 
   TableShape, 
   ResourceType,
+  ReservationStatus,
   PreferredContactMethod,
 } from 'wiil-core-js';
 
@@ -732,13 +984,13 @@ async function setupRestaurantReservations() {
   const floorPlan = await client.floorPlans.createDefinition({
     name: 'Main Dining',
     description: 'Primary dining area',
-    capacity: 24,
+    capacity: 22, // 10 + 12
     canvasDimensions: { width: 800, height: 600, unit: CanvasUnit.PX },
     isActive: true,
     sections: [
       {
         name: 'Window Section',
-        capacity: 12,
+        capacity: 10, // 4 + 6
         color: '#4A90D9',
         isActive: true,
         sortOrder: 1,
@@ -791,17 +1043,19 @@ async function setupRestaurantReservations() {
   const slot = slotResponse.slots.find(s => s.isAvailable) || slotResponse.slots[0];
 
   const reservation = await client.tableReservations.create({
-    resourceId: floorPlan.id,
+    resourceId: slot.resourceId,
     customerId: customer.id,
     floorPlanId: floorPlan.id,
     time: slot.startTimeUtcSec, // API expects UTC seconds
     duration: 120,
     personsNumber: 4,
+    status: ReservationStatus.PENDING,
     isVip: true,
+    paymentLinkRequested: false,
     notes: 'Anniversary dinner - please prepare special dessert',
   });
   console.log(`Reservation: ${reservation.id}`);
-  console.log(`Time: ${new Date(reservation.time).toLocaleString()}`);
+  console.log(`Time: ${new Date(reservation.time * 1000).toLocaleString()}`);
 
   // 5. List all reservations
   console.log('\nAll reservations:');
@@ -836,7 +1090,7 @@ const tableSlots = await client.tableReservations.getAvailableSlots({
 const rentalSlots = await client.rentalReservations.getAvailableSlots({
   resourceType: ResourceType.RENTAL,
   localDate: '2026-06-22',
-  resourceId: resource.id,
+  resourceId: rentalResource.id,
   durationMinutes: 240,
   maxResults: 10,
 });
@@ -846,18 +1100,18 @@ const rentalSlots = await client.rentalReservations.getAvailableSlots({
 
 ```typescript
 // Table: time, duration, personsNumber, floorPlanId, customerId
-// Room: checkIn, checkOut, nights, guestId, ratePerNight
-// Rental: startAt, endAt, tierId, customerId, payment
+// Room: checkIn, checkOut, nights, primaryGuestId, ratePerNight
+// Rental: startAt, endAt, pricingSnapshot, pricingOptionId (fixed pricing), customerId, payment
 ```
 
 ### 3. Handle Deposits Appropriately
 
 ```typescript
-// Room deposit
+// Room deposit (paymentStatus is set by the server; do not send it)
 const roomRes = await client.roomReservations.create({
   // ...
   deposit: 299.00,
-  paymentStatus: PaymentStatus.PENDING,
+  paymentLinkRequested: true,
 });
 
 // Rental security deposit
@@ -881,9 +1135,9 @@ const rentalRes = await client.rentalReservations.create({
 
 **Solution**: Verify floor plan/resource exists and is active:
 ```typescript
-const floorPlan = await client.floorPlans.get('fp_123');
+const floorPlan = await client.floorPlans.getDefinition('fp_123');
 console.log(`Active: ${floorPlan.isActive}`);
-console.log(`Sections: ${floorPlan.sections?.length}`);
+console.log(`Sections: ${floorPlan.sections.length}`);
 ```
 
 ### Resource type mismatch
@@ -908,9 +1162,20 @@ await client.rentalReservations.create({ ... });
 
 **Solution**: Include all required fields per type:
 ```typescript
-// Table requires: resourceId, customerId, floorPlanId, time, duration, personsNumber
-// Room requires: resourceId, guestId, checkIn, checkOut, nights, ratePerNight, totalWithTax
-// Rental requires: resourceId, customerId, startAt, endAt, tierId, payment
+// Table requires: resourceId, customerId, time, duration, personsNumber
+// Room requires: resourceId, primaryGuestId, personsNumber, checkIn, checkOut, nights, totalWithTax
+// Rental requires: resourceId, customerId, startAt, endAt, pricingSnapshot, payment
+//   (pricingOptionId too when pricingSnapshot.kind is 'fixed')
+```
+
+### Floor plan definition rejected
+
+**Problem**: `createDefinition` fails with a capacity validation error
+
+**Solution**: Each section's `capacity` must equal the sum of its tables' `maxParty`, and the floor plan's `capacity` must equal the sum of its section capacities:
+```typescript
+// Section: tables maxParty 4 + 6 => capacity 10
+// Floor plan: sections 10 + 12 => capacity 22
 ```
 
 ---

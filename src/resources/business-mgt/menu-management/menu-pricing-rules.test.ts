@@ -5,7 +5,7 @@
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import nock from 'nock';
 import { WiilClient } from '../../../client/WiilClient';
-import { MenuPricingRule, PaginatedResultType } from 'wiil-core-js';
+import { MenuPricingRule, PaginatedResultType, PricingChannel } from 'wiil-core-js';
 import { WiilAPIError } from '../../../errors/WiilError';
 
 const BASE_URL = 'https://api.wiil.io/v1';
@@ -32,6 +32,8 @@ describe('MenuPricingRulesResource', () => {
         discountId: 'discount_456',
         condition: {
           menuSetId: 'set_123',
+          daysOfWeek: [],
+          channel: PricingChannel.ALL,
         },
         effectiveFrom: Date.now(),
         effectiveTo: Date.now() + 86400000,
@@ -44,6 +46,8 @@ describe('MenuPricingRulesResource', () => {
         discountId: 'discount_456',
         condition: {
           menuSetId: 'set_123',
+          daysOfWeek: [],
+          channel: PricingChannel.ALL,
         },
         effectiveFrom: Date.now(),
         effectiveTo: Date.now() + 86400000,
@@ -76,6 +80,8 @@ describe('MenuPricingRulesResource', () => {
         discountId: 'discount_789',
         condition: {
           menuSetId: 'set_789',
+          daysOfWeek: [],
+          channel: PricingChannel.ALL,
         },
         isActive: true,
       };
@@ -86,6 +92,8 @@ describe('MenuPricingRulesResource', () => {
         discountId: 'discount_789',
         condition: {
           menuSetId: 'set_789',
+          daysOfWeek: [],
+          channel: PricingChannel.ALL,
         },
         isActive: true,
         createdAt: Date.now(),
@@ -117,6 +125,8 @@ describe('MenuPricingRulesResource', () => {
         discountId: 'discount_123',
         condition: {
           menuSetId: 'set_123',
+          daysOfWeek: [],
+          channel: PricingChannel.ALL,
         },
         isActive: true,
         createdAt: Date.now(),
@@ -163,6 +173,8 @@ describe('MenuPricingRulesResource', () => {
           discountId: 'discount_1',
           condition: {
             menuSetId: 'set_123',
+            daysOfWeek: [],
+            channel: PricingChannel.ALL,
           },
           isActive: true,
           createdAt: Date.now(),
@@ -174,6 +186,8 @@ describe('MenuPricingRulesResource', () => {
           discountId: 'discount_2',
           condition: {
             menuSetId: 'set_123',
+            daysOfWeek: [],
+            channel: PricingChannel.ALL,
           },
           isActive: true,
           createdAt: Date.now(),
@@ -251,6 +265,8 @@ describe('MenuPricingRulesResource', () => {
           discountId: 'discount_456',
           condition: {
             menuSetId: 'set_1',
+            daysOfWeek: [],
+            channel: PricingChannel.ALL,
           },
           isActive: true,
           createdAt: Date.now(),
@@ -295,6 +311,8 @@ describe('MenuPricingRulesResource', () => {
           discountId: 'discount_1',
           condition: {
             menuSetId: 'set_1',
+            daysOfWeek: [],
+            channel: PricingChannel.ALL,
           },
           isActive: true,
           effectiveFrom: Date.now() - 3600000,
@@ -375,6 +393,8 @@ describe('MenuPricingRulesResource', () => {
         discountId: 'discount_123',
         condition: {
           menuSetId: 'set_123',
+          daysOfWeek: [],
+          channel: PricingChannel.ALL,
         },
         isActive: true,
         createdAt: Date.now(),
@@ -408,6 +428,8 @@ describe('MenuPricingRulesResource', () => {
         discountId: 'discount_123',
         condition: {
           menuSetId: 'set_123',
+          daysOfWeek: [],
+          channel: PricingChannel.ALL,
         },
         isActive: false,
         createdAt: Date.now(),
@@ -468,6 +490,8 @@ describe('MenuPricingRulesResource', () => {
           discountId: 'discount_1',
           condition: {
             menuSetId: 'set_1',
+            daysOfWeek: [],
+            channel: PricingChannel.ALL,
           },
           isActive: true,
           createdAt: Date.now(),
@@ -479,6 +503,8 @@ describe('MenuPricingRulesResource', () => {
           discountId: 'discount_2',
           condition: {
             menuSetId: 'set_2',
+            daysOfWeek: [],
+            channel: PricingChannel.ALL,
           },
           isActive: true,
           createdAt: Date.now(),
@@ -550,8 +576,8 @@ describe('MenuPricingRulesResource', () => {
   describe('createBatch', () => {
     it('should create multiple menu pricing rules in batch', async () => {
       const inputData = [
-        { name: 'Rule A', discountId: 'discount_1', condition: { menuSetId: 'set_1' }, isActive: true },
-        { name: 'Rule B', discountId: 'discount_2', condition: { menuSetId: 'set_2' }, isActive: true },
+        { name: 'Rule A', discountId: 'discount_1', condition: { menuSetId: 'set_1', daysOfWeek: [], channel: PricingChannel.ALL }, isActive: true },
+        { name: 'Rule B', discountId: 'discount_2', condition: { menuSetId: 'set_2', daysOfWeek: [], channel: PricingChannel.ALL }, isActive: true },
       ];
 
       const mockRules: MenuPricingRule[] = [
@@ -561,6 +587,8 @@ describe('MenuPricingRulesResource', () => {
           discountId: 'discount_1',
           condition: {
             menuSetId: 'set_1',
+            daysOfWeek: [],
+            channel: PricingChannel.ALL,
           },
           isActive: true,
           createdAt: Date.now(),
@@ -572,6 +600,8 @@ describe('MenuPricingRulesResource', () => {
           discountId: 'discount_2',
           condition: {
             menuSetId: 'set_2',
+            daysOfWeek: [],
+            channel: PricingChannel.ALL,
           },
           isActive: true,
           createdAt: Date.now(),

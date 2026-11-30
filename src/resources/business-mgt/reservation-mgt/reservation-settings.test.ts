@@ -10,7 +10,8 @@ import {
   PaginatedResultType,
   ReservationSettingType,
 } from 'wiil-core-js';
-import { WiilAPIError } from '../../../errors/WiilError';
+import { CreateReservationSettingsSchema } from 'wiil-core-js';
+import { WiilAPIError, WiilValidationError } from '../../../errors/WiilError';
 
 const BASE_URL = 'https://api.wiil.io/v1';
 const API_KEY = 'test-api-key';
@@ -65,7 +66,7 @@ describe('ReservationSettingsResource', () => {
       };
 
       nock(BASE_URL)
-        .post('/reservation-settings', input)
+        .post('/reservation-settings', CreateReservationSettingsSchema.parse(input))
         .matchHeader('X-Wiil-Api-Key', API_KEY)
         .reply(200, {
           success: true,
@@ -114,7 +115,7 @@ describe('ReservationSettingsResource', () => {
       };
 
       nock(BASE_URL)
-        .post('/reservation-settings', input)
+        .post('/reservation-settings', CreateReservationSettingsSchema.parse(input))
         .matchHeader('X-Wiil-Api-Key', API_KEY)
         .reply(200, {
           success: true,
@@ -138,11 +139,7 @@ describe('ReservationSettingsResource', () => {
         supportRoomReservations: false,
         supportRentalReservations: true,
         rental: {
-          tiers: [
-            { id: 'tier_1', name: '1 Hour', durationMinutes: 60, sortOrder: 0 },
-            { id: 'tier_2', name: 'Half Day', durationMinutes: 240, sortOrder: 1 },
-            { id: 'tier_3', name: 'Full Day', durationMinutes: 480, sortOrder: 2 },
-          ],
+          lateFeePolicy: { enabled: true, graceMinutes: 15, amount: 25 },
           requireWaiver: true,
           requireIdVerification: true,
           defaultDepositPercent: 20,
@@ -156,11 +153,7 @@ describe('ReservationSettingsResource', () => {
         supportRoomReservations: false,
         supportRentalReservations: true,
         rental: {
-          tiers: [
-            { id: 'tier_1', name: '1 Hour', durationMinutes: 60, sortOrder: 0 },
-            { id: 'tier_2', name: 'Half Day', durationMinutes: 240, sortOrder: 1 },
-            { id: 'tier_3', name: 'Full Day', durationMinutes: 480, sortOrder: 2 },
-          ],
+          lateFeePolicy: { enabled: true, graceMinutes: 15, amount: 25 },
           requireWaiver: true,
           requireIdVerification: true,
           defaultDepositPercent: 20,
@@ -170,7 +163,7 @@ describe('ReservationSettingsResource', () => {
       };
 
       nock(BASE_URL)
-        .post('/reservation-settings', input)
+        .post('/reservation-settings', CreateReservationSettingsSchema.parse(input))
         .matchHeader('X-Wiil-Api-Key', API_KEY)
         .reply(200, {
           success: true,
@@ -182,7 +175,9 @@ describe('ReservationSettingsResource', () => {
 
       expect(result.id).toBe('rs_789');
       expect(result.supportRentalReservations).toBe(true);
-      expect(result.rental?.tiers).toHaveLength(3);
+      expect(result.rental?.lateFeePolicy?.enabled).toBe(true);
+      expect(result.rental?.lateFeePolicy?.graceMinutes).toBe(15);
+      expect(result.rental?.lateFeePolicy?.amount).toBe(25);
       expect(result.rental?.requireWaiver).toBe(true);
       expect(result.rental?.defaultDepositPercent).toBe(20);
     });
@@ -207,9 +202,7 @@ describe('ReservationSettingsResource', () => {
           advanceBookingDays: 180,
         },
         rental: {
-          tiers: [
-            { id: 'tier_1', name: '2 Hours', durationMinutes: 120, sortOrder: 0 },
-          ],
+          lateFeePolicy: { enabled: false, graceMinutes: 0, amount: 0 },
           requireWaiver: false,
           requireIdVerification: false,
         },
@@ -235,9 +228,7 @@ describe('ReservationSettingsResource', () => {
           advanceBookingDays: 180,
         },
         rental: {
-          tiers: [
-            { id: 'tier_1', name: '2 Hours', durationMinutes: 120, sortOrder: 0 },
-          ],
+          lateFeePolicy: { enabled: false, graceMinutes: 0, amount: 0 },
           requireWaiver: false,
           requireIdVerification: false,
         },
@@ -246,7 +237,7 @@ describe('ReservationSettingsResource', () => {
       };
 
       nock(BASE_URL)
-        .post('/reservation-settings', input)
+        .post('/reservation-settings', CreateReservationSettingsSchema.parse(input))
         .matchHeader('X-Wiil-Api-Key', API_KEY)
         .reply(200, {
           success: true,
@@ -402,7 +393,7 @@ describe('ReservationSettingsResource', () => {
       };
 
       nock(BASE_URL)
-        .patch('/reservation-settings', updateData)
+        .patch('/reservation-settings/rs_123', updateData)
         .matchHeader('X-Wiil-Api-Key', API_KEY)
         .reply(200, {
           success: true,
@@ -453,7 +444,7 @@ describe('ReservationSettingsResource', () => {
       };
 
       nock(BASE_URL)
-        .patch('/reservation-settings', updateData)
+        .patch('/reservation-settings/rs_123', updateData)
         .matchHeader('X-Wiil-Api-Key', API_KEY)
         .reply(200, {
           success: true,
@@ -467,16 +458,11 @@ describe('ReservationSettingsResource', () => {
       expect(result.room?.checkInTime).toBe('15:00');
     });
 
-    it('should update rental tiers', async () => {
+    it('should replace the rental late fee policy', async () => {
       const updateData = {
         id: 'rs_789',
         rental: {
-          tiers: [
-            { id: 'tier_1', name: '30 Minutes', durationMinutes: 30, sortOrder: 0 },
-            { id: 'tier_2', name: '1 Hour', durationMinutes: 60, sortOrder: 1 },
-            { id: 'tier_3', name: '2 Hours', durationMinutes: 120, sortOrder: 2 },
-            { id: 'tier_4', name: 'Half Day', durationMinutes: 240, sortOrder: 3 },
-          ],
+          lateFeePolicy: { enabled: true, graceMinutes: 30, amount: 40 },
           requireWaiver: true,
           requireIdVerification: true,
           defaultDepositPercent: 25,
@@ -490,12 +476,7 @@ describe('ReservationSettingsResource', () => {
         supportRoomReservations: false,
         supportRentalReservations: true,
         rental: {
-          tiers: [
-            { id: 'tier_1', name: '30 Minutes', durationMinutes: 30, sortOrder: 0 },
-            { id: 'tier_2', name: '1 Hour', durationMinutes: 60, sortOrder: 1 },
-            { id: 'tier_3', name: '2 Hours', durationMinutes: 120, sortOrder: 2 },
-            { id: 'tier_4', name: 'Half Day', durationMinutes: 240, sortOrder: 3 },
-          ],
+          lateFeePolicy: { enabled: true, graceMinutes: 30, amount: 40 },
           requireWaiver: true,
           requireIdVerification: true,
           defaultDepositPercent: 25,
@@ -505,7 +486,7 @@ describe('ReservationSettingsResource', () => {
       };
 
       nock(BASE_URL)
-        .patch('/reservation-settings', updateData)
+        .patch('/reservation-settings/rs_789', updateData)
         .matchHeader('X-Wiil-Api-Key', API_KEY)
         .reply(200, {
           success: true,
@@ -515,7 +496,7 @@ describe('ReservationSettingsResource', () => {
 
       const result = await client.reservationSettings.update(updateData);
 
-      expect(result.rental?.tiers).toHaveLength(4);
+      expect(result.rental?.lateFeePolicy).toEqual({ enabled: true, graceMinutes: 30, amount: 40 });
       expect(result.rental?.defaultDepositPercent).toBe(25);
     });
   });
@@ -591,7 +572,6 @@ describe('ReservationSettingsResource', () => {
           supportRoomReservations: false,
           supportRentalReservations: true,
           rental: {
-            tiers: [],
             requireWaiver: false,
             requireIdVerification: false,
           },

@@ -6,4 +6,8 @@ export * from './reservation-settings';
 export * from './floor-plans';
 export * from './floor-plan-sections';
 export * from './maintenance-blocks';
+export * from './room-rate-plans';
+export * from './room-reservation-groups';
+export * from './room-reservation-occupants';
+export * from './seating';
 export * from './assignment';

@@ -160,7 +160,7 @@ describe('TableAssignmentsResource', () => {
       };
 
       nock(BASE_URL)
-        .get('/table-assignments/by-table-instance/ti_789')
+        .get('/table-assignments/by-table/ti_789')
         .matchHeader('X-Wiil-Api-Key', API_KEY)
         .reply(200, {
           success: true,
@@ -175,40 +175,23 @@ describe('TableAssignmentsResource', () => {
     });
   });
 
-  describe('getByStatus', () => {
-    it('should retrieve table assignments by status', async () => {
-      const mockAssignments: TableAssignment[] = [
-        {
-          id: 'ta_123',
-          locationId: 'loc_123',
-          reservationId: 'res_456',
-          tableInstanceId: 'ti_789',
-          floorPlanId: 'fp_abc',
-          slotStart: Date.now(),
-          slotEnd: Date.now() + 7200000,
-          assignmentType: TableAssignmentType.SOFT,
-          status: TableAssignmentStatus.ASSIGNED,
-          assignedAt: Date.now(),
-          createdAt: Date.now(),
-          updatedAt: Date.now(),
-        },
-      ];
-
+  describe('getActive', () => {
+    it('should retrieve table assignments active within a time range', async () => {
       const mockResponse: PaginatedResultType<TableAssignment> = {
-        data: mockAssignments,
+        data: [],
         meta: {
           page: 1,
           pageSize: 20,
-          totalCount: 1,
-          totalPages: 1,
+          totalCount: 0,
+          totalPages: 0,
           hasNextPage: false,
           hasPreviousPage: false,
         },
       };
 
       nock(BASE_URL)
-        .get('/table-assignments/by-status')
-        .query({ status: TableAssignmentStatus.ASSIGNED })
+        .get('/table-assignments/active')
+        .query({ dayStart: '1767225600000', dayEnd: '1767312000000', locationId: 'loc_123' })
         .matchHeader('X-Wiil-Api-Key', API_KEY)
         .reply(200, {
           success: true,
@@ -216,10 +199,28 @@ describe('TableAssignmentsResource', () => {
           metadata: { timestamp: Date.now(), version: 'v1' },
         });
 
-      const result = await client.tableAssignments.getByStatus(TableAssignmentStatus.ASSIGNED);
+      const result = await client.tableAssignments.getActive(1767225600000, 1767312000000, 'loc_123');
 
-      expect(result.data).toHaveLength(1);
-      expect(result.data[0].status).toBe(TableAssignmentStatus.ASSIGNED);
+      expect(result.data).toHaveLength(0);
+    });
+
+    it('should omit the location filter when not provided', async () => {
+      nock(BASE_URL)
+        .get('/table-assignments/active')
+        .query({ dayStart: '1767225600000', dayEnd: '1767312000000' })
+        .matchHeader('X-Wiil-Api-Key', API_KEY)
+        .reply(200, {
+          success: true,
+          data: {
+            data: [],
+            meta: { page: 1, pageSize: 20, totalCount: 0, totalPages: 0, hasNextPage: false, hasPreviousPage: false },
+          },
+          metadata: { timestamp: Date.now(), version: 'v1' },
+        });
+
+      const result = await client.tableAssignments.getActive(1767225600000, 1767312000000);
+
+      expect(result.meta.totalCount).toBe(0);
     });
   });
 

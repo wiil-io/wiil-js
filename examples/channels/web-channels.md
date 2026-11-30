@@ -48,17 +48,13 @@ console.log(`Channel ID: ${webChannel.id}`);
 ### Step 2: Create Deployment
 
 ```typescript
-import { DeploymentStatus, DeploymentProvisioningType } from 'wiil-core-js';
-
 const deployment = await client.deploymentConfigs.create({
   projectId: 'YOUR_PROJECT_ID',
   deploymentChannelId: webChannel.id,
   agentConfigurationId: 'YOUR_AGENT_ID',
   instructionConfigurationId: 'YOUR_INSTRUCTION_ID',
   deploymentName: 'Website Chat',
-  isActive: true,
-  deploymentStatus: DeploymentStatus.PENDING,
-  provisioningType: DeploymentProvisioningType.DIRECT
+  isActive: true
 });
 
 console.log(`Deployment ID: ${deployment.id}`);
@@ -146,9 +142,39 @@ Control where the widget appears:
 
 ```typescript
 widgetConfiguration: {
-  position: 'right'  // or 'left'
+  position: 'right'  // or 'left' (default: 'right')
 }
 ```
+
+### Theme
+
+Choose `'light'`, `'dark'` or `'custom'`. `customTheme` (string key-value pairs) is applied only when `theme` is `'custom'`:
+
+```typescript
+widgetConfiguration: {
+  position: 'right',
+  theme: 'custom',
+  customTheme: {
+    primaryColor: '#4F46E5'
+  }
+}
+```
+
+### Custom CSS
+
+Point `customCssUrl` (on `configuration`, next to `widgetConfiguration`) at your own stylesheet:
+
+```typescript
+configuration: {
+  communicationType: OttCommunicationType.UNIFIED,
+  customCssUrl: 'https://example.com/css/wiil-widget.css',
+  widgetConfiguration: { position: 'right' }
+}
+```
+
+### Allowed Origins
+
+The widget is refused on any origin other than `channelIdentifier` and the channel's `allowedOrigins` (e.g. a staging or `www` variant). `allowedOrigins` is read-only: it is returned on web channels but cannot be set through `create()` or `update()`.
 
 ---
 
@@ -156,12 +182,7 @@ widgetConfiguration: {
 
 ```typescript
 import { WiilClient } from 'wiil-js';
-import {
-  DeploymentType,
-  OttCommunicationType,
-  DeploymentStatus,
-  DeploymentProvisioningType
-} from 'wiil-core-js';
+import { DeploymentType, OttCommunicationType } from 'wiil-core-js';
 
 async function setupWebChat() {
   const client = new WiilClient({ apiKey: process.env.WIIL_API_KEY! });
@@ -180,7 +201,9 @@ async function setupWebChat() {
     configuration: {
       communicationType: OttCommunicationType.UNIFIED,
       widgetConfiguration: {
-        position: 'right'
+        position: 'right',
+        theme: 'custom',
+        customTheme: { primaryColor: '#4F46E5' }
       }
     }
   });
@@ -192,9 +215,7 @@ async function setupWebChat() {
     agentConfigurationId: agentConfig.id,
     instructionConfigurationId: instructionConfig.id,
     deploymentName: 'E-commerce Support',
-    isActive: true,
-    deploymentStatus: DeploymentStatus.PENDING,
-    provisioningType: DeploymentProvisioningType.DIRECT
+    isActive: true
   });
 
   console.log('✓ Setup complete!');
@@ -215,6 +236,12 @@ setupWebChat().catch(console.error);
 
 ```tsx
 import { useEffect } from 'react';
+
+declare global {
+  interface Window {
+    WiilWidget: { init: () => void };
+  }
+}
 
 function App() {
   useEffect(() => {
@@ -253,7 +280,7 @@ function App() {
 
 ## Environment-Specific Setup
 
-Use different URLs for dev/staging/production:
+Use different URLs for dev/staging/production (`channelIdentifier` must be a valid website URL; `localhost` is accepted):
 
 ```typescript
 const channelIdentifier = process.env.NODE_ENV === 'production'
@@ -264,8 +291,12 @@ const channelIdentifier = process.env.NODE_ENV === 'production'
 
 const webChannel = await client.deploymentChannels.create({
   deploymentType: DeploymentType.WEB,
+  channelName: `Website Chat (${process.env.NODE_ENV ?? 'development'})`,
   channelIdentifier,
-  // ... rest of config
+  configuration: {
+    communicationType: OttCommunicationType.UNIFIED,
+    widgetConfiguration: { position: 'right' }
+  }
 });
 ```
 
@@ -296,7 +327,7 @@ const webChannel = await client.deploymentChannels.create({
 5. ✅ Clear browser cache
 
 ### Voice not working
-1. ✅ Set `communicationType: UNIFIED` or `VOICE`
+1. ✅ Set `communicationType` to `OttCommunicationType.UNIFIED` or `OttCommunicationType.VOICE`
 2. ✅ Check browser microphone permissions
 3. ✅ Use HTTPS (required for microphone access)
 4. ✅ Test in supported browser (Chrome, Firefox, Safari)
@@ -305,8 +336,9 @@ const webChannel = await client.deploymentChannels.create({
 
 ## Next Steps
 
-- **Customize Further**: [Widget Customization Guide](./widget-customization.md)
-- **Manage Channels**: [Channel Management](./channel-management.md)
+- **Customize Further**: [Widget Configuration](#widget-configuration)
+- **Manage Channels**: [Deployment Channels Reference](../service-mgt/deployment-channels-guide.md)
+- **Troubleshooting**: [Troubleshooting Guide](./troubleshooting.md)
 
 ---
 

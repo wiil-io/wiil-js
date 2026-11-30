@@ -126,8 +126,8 @@ console.log(`  Business Vertical: ${organization.businessVerticalId}`);
 Organization Details:
   Company Name: ACME Corporation
   Organization ID: 1a2b3c4d5e
-  Service Status: ACTIVE
-  Business Vertical: RETAIL
+  Service Status: active
+  Business Vertical: retail
 ```
 
 ### What This Does
@@ -183,17 +183,17 @@ Project ID: 9x8y7z6w5v
 
 This is the **heart of your agent's behavior**. It includes:
 
-- **Role**: The agent's persona and responsibilities
-- **Introduction Message**: Initial greeting presented to customers
-- **Instructions**: Detailed behavioral guidelines and conversation flow
-- **Guardrails**: Safety constraints, compliance rules, and ethical boundaries
+- **Role**: The agent's persona and responsibilities (required)
+- **Introduction Message**: Initial greeting presented to customers (optional)
+- **Instructions**: Detailed behavioral guidelines and conversation flow (required)
+- **Guardrails**: Safety constraints, compliance rules, and ethical boundaries (required)
 
 **Note**: The instruction configuration must be created first because the agent configuration requires an `instructionConfigurationId`.
 
 ### Code
 
 ```typescript
-import { BusinessSupportServices } from 'wiil-js';
+import { BusinessSupportServices } from 'wiil-core-js';
 
 const instructionConfig = await client.instructionConfigs.create({
   // ========================================================================
@@ -317,17 +317,17 @@ The WIIL Platform maintains a curated registry of AI models from various provide
 
 The Support Model Registry includes:
 
-- **Text Models**: GPT-4, Claude, Gemini for conversational AI
-- **Voice Models**: Speech-to-Text (STT) and Text-to-Speech (TTS)
-- **Multi-Mode Models**: Models supporting text, voice, and vision
-- **Translation Models**: Specialized for multilingual translation
+- **Text Models** (`text`): GPT-4, Claude, Gemini for conversational AI
+- **Voice Models**: Speech-to-Text (`stt`), Text-to-Speech (`tts`) and Speech-to-Speech (`sts`)
+- **Transcription Models** (`transcribe`): Audio transcription
+- **Multi-Mode Models** (`multi_mode`): Combined text and voice
 
 ### Code
 
 ```typescript
-// List all available models
+// List all available models (paginated result: { data, meta })
 const allModels = await client.supportModels.list();
-console.log(`Available models: ${allModels.length}`);
+console.log(`Available models: ${allModels.data.length}`);
 
 // Get default multi-mode model (recommended for conversational agents)
 const defaultModel = await client.supportModels.getDefaultMultiMode();
@@ -360,7 +360,7 @@ Default Multi-Mode Model:
   Wiil Model ID: abc123xyz
   Proprietor: Google
   Provider Model ID: gemini-2.0-flash-exp
-  Type: MULTI_MODE
+  Type: multi_mode
   Discontinued: false
 Gemini Wiil Model ID: abc123xyz
 ```
@@ -369,14 +369,14 @@ Gemini Wiil Model ID: abc123xyz
 
 | Method | Purpose | Returns |
 |--------|---------|---------|
-| `getDefaultMultiMode()` | General conversational AI | Best multi-mode model (text, voice, vision) |
+| `getDefaultMultiMode()` | General conversational AI | Best multi-mode model (text and voice) |
 | `getDefaultTTS()` | Text-to-Speech | Best TTS model for voice synthesis |
 | `getDefaultSTT()` | Speech-to-Text | Best STT model for transcription |
 | `getDefaultSTS()` | Speech-to-Speech | Best model for direct voice-to-voice |
 | `getDefaultTranscribe()` | Transcription | Best model for audio transcription |
 | `getDefaultBatch()` | Batch processing | Best model for bulk operations |
-| `getDefaultTranslationSTT()` | Translation STT | Best STT for translation workflows |
-| `getDefaultTranslationTTS()` | Translation TTS | Best TTS for translation workflows |
+
+Each method returns `WiilSupportModel | null`; check for `null` before using the result.
 
 ---
 
@@ -439,21 +439,21 @@ Before purchasing a phone number for CALLS or SMS channels, use the Telephony Pr
 ### Code
 
 ```typescript
-// Step 1: Get pricing information
+// Step 1: Get pricing information (paginated result: { data, meta })
 const pricing = await client.telephonyProvider.getPricing();
 
 console.log('Pricing Information:');
-pricing.forEach(price => {
+pricing.data.forEach(price => {
   console.log(`  ${price.number_type}: $${price.price}/month`);
 });
 
 // Step 2: Search for available phone numbers
 const numbers = await client.telephonyProvider.getPhoneNumbers();
 
-console.log(`\nFound ${numbers.length} available phone numbers`);
+console.log(`\nFound ${numbers.data.length} available phone numbers`);
 
 // Display first 5 numbers
-numbers.slice(0, 5).forEach(number => {
+numbers.data.slice(0, 5).forEach(number => {
   console.log(`  ${number.phoneNumber} - ${number.friendlyName}`);
 });
 
@@ -462,7 +462,7 @@ const seattleNumbers = await client.telephonyProvider.getPhoneNumbers({
   areaCode: '206'  // Seattle area code
 });
 
-console.log(`\nFound ${seattleNumbers.length} Seattle area numbers`);
+console.log(`\nFound ${seattleNumbers.data.length} Seattle area numbers`);
 ```
 
 ### Expected Output
@@ -494,18 +494,20 @@ Found 25 Seattle area numbers
 Once you've found a suitable number, purchase it:
 
 ```typescript
+// purchase() polls every 5 seconds until the purchase reaches a final state
+// ('completed', 'failed' or 'cancelled') and throws if that takes over 2 minutes
 const purchase = await client.telephonyProvider.purchase({
-  phoneNumber: numbers[0].phoneNumber  // Use number from search results
+  phoneNumber: numbers.data[0].phoneNumber,  // Use number from search results
+  friendlyName: 'Support Line'               // Optional
 });
 
 console.log(`Purchase ID: ${purchase.id}`);
 console.log(`Status: ${purchase.status}`);
 console.log(`Phone Number: ${purchase.phoneNumber}`);
 
-// The purchase() method automatically polls until completion
-// Check status if needed:
+// Re-check the purchase later if needed:
 const status = await client.telephonyProvider.getPurchaseStatus(purchase.id);
-console.log(`Final Status: ${status.status}`);
+console.log(`Current Status: ${status.status}`);
 ```
 
 See the [Telephony Provider Guide](./service-mgt/telephony-provider-guide.md) for complete documentation.
@@ -520,19 +522,19 @@ See the [Telephony Provider Guide](./service-mgt/telephony-provider-guide.md) fo
 
 Channels define how customers reach your agent:
 
-- **WEB**: Web chat widget
-- **CALLS**: Phone calls (telephony)
-- **SMS**: Text messaging
-- **WHATSAPP**: WhatsApp messaging (Coming Soon)
-- **EMAIL**: Email conversations
-- **MOBILE**: Mobile app integration (Coming Soon)
+- **WEB** (`'web'`): Web chat widget
+- **CALLS** (`'calls'`): Phone calls (telephony)
+- **SMS** (`'sms'`): Text messaging
+- **SOCIAL_MESSAGING** (`'social-messaging'`): WhatsApp, Telegram, Facebook Messenger and Instagram DM
+- **EMAIL** (`'email'`): Email conversations
+- **MOBILE** (`'mobile-app'`): Mobile app integration
 
 **Note**: The deployment channel must be created first because the deployment configuration requires a `deploymentChannelId`.
 
 ### Code - Web Chat Channel
 
 ```typescript
-import { DeploymentType } from 'wiil-js';
+import { DeploymentType, OttCommunicationType } from 'wiil-core-js';
 
 const webChatChannel = await client.deploymentChannels.create({
   channelIdentifier: 'https://example.com',  // URL for web channels
@@ -540,7 +542,7 @@ const webChatChannel = await client.deploymentChannels.create({
   channelName: 'Website Live Chat',
   recordingEnabled: true,
   configuration: {
-    communicationType: 'unified',  // 'text', 'voice', or 'unified'
+    communicationType: OttCommunicationType.UNIFIED,  // TEXT ('text'), VOICE ('voice') or UNIFIED ('unified')
     widgetConfiguration: {
       position: 'right'  // 'left' or 'right'
     }
@@ -557,7 +559,7 @@ console.log(`Channel Type: ${webChatChannel.deploymentType}`);
 ```
 Channel Created: Website Live Chat
 Channel ID: p6q7r8s9t0
-Channel Type: WEB
+Channel Type: web
 ```
 
 ---
@@ -571,15 +573,13 @@ Channel Type: WEB
 The Deployment Configuration:
 
 - Links Agent Configuration, Instruction Configuration, and Deployment Channel
-- Sets deployment status and activation state
-- Uses provisioning type (DIRECT or CHAINED for voice processing)
+- Sets the activation state (`isActive`); the deployment status is returned by the platform
+- Is created with `deploymentConfigs.create`; a chained voice pipeline (STT → Agent → TTS) uses `deploymentConfigs.createChain` instead (see the [Provisioning Configurations Guide](./service-mgt/provisioning-configs-guide.md))
 - Requires a project context for organizational grouping
 
 ### Code
 
 ```typescript
-import { DeploymentStatus, DeploymentProvisioningType } from 'wiil-js';
-
 const deploymentConfig = await client.deploymentConfigs.create({
   // Required fields
   projectId: project.id,                        // From Step 2
@@ -589,9 +589,9 @@ const deploymentConfig = await client.deploymentConfigs.create({
 
   // Optional fields
   deploymentName: 'Customer Support Deployment',
-  isActive: true,
-  deploymentStatus: DeploymentStatus.PENDING,  // Will be PENDING initially (PENDING, ACTIVE, PAUSED, ARCHIVED)
-  provisioningType: DeploymentProvisioningType.DIRECT  // DIRECT or CHAINED (for voice processing)
+  isActive: true  // Defaults to false
+  // deploymentStatus and provisioningType are not create inputs; the status
+  // ('pending', 'active', 'paused' or 'archived') is returned on the result
 });
 
 console.log(`Deployment Created: ${deploymentConfig.deploymentName}`);
@@ -669,7 +669,7 @@ function App() {
     script.src = 'https://cdn.wiil.io/public/wiil-widget.js';
     script.async = true;
     script.onload = () => {
-      window.WiilWidget.init();
+      (window as any).WiilWidget.init();  // The widget script defines a global WiilWidget
     };
     document.body.appendChild(script);
 

@@ -5,11 +5,58 @@
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import nock from 'nock';
 import { WiilClient } from '../../../client/WiilClient';
-import { ServiceProviderTimeOff, PaginatedResultType, ServiceProviderTimeOffType, ServiceProviderTimeOffStatus } from 'wiil-core-js';
-import { WiilAPIError } from '../../../errors/WiilError';
+import {
+  ServiceProviderTimeOff,
+  CreateServiceProviderTimeOff,
+  UpdateServiceProviderTimeOff,
+  PaginatedResultType,
+  ServiceProviderTimeOffType,
+  ServiceProviderTimeOffStatus,
+} from 'wiil-core-js';
+import { WiilAPIError, WiilValidationError } from '../../../errors/WiilError';
 
 const BASE_URL = 'https://api.wiil.io/v1';
 const API_KEY = 'test-api-key';
+const TIMESTAMP = 1735689600;
+const DAY = 24 * 60 * 60;
+const HOUR = 60 * 60;
+
+/**
+ * Builds a specific (one-time) time off shaped like the API response.
+ * Timestamps are Unix seconds.
+ */
+function buildTimeOff(overrides: Partial<ServiceProviderTimeOff> = {}): ServiceProviderTimeOff {
+  return {
+    id: 'to_123',
+    providerId: 'person_123',
+    type: ServiceProviderTimeOffType.SPECIFIC,
+    startDate: TIMESTAMP,
+    endDate: TIMESTAMP + 7 * DAY,
+    reason: 'Annual vacation',
+    status: ServiceProviderTimeOffStatus.PENDING,
+    createdAt: TIMESTAMP,
+    updatedAt: TIMESTAMP,
+    ...overrides,
+  };
+}
+
+function buildPage(
+  data: ServiceProviderTimeOff[],
+  meta: Partial<PaginatedResultType<ServiceProviderTimeOff>['meta']> = {}
+): PaginatedResultType<ServiceProviderTimeOff> {
+  return {
+    data,
+    meta: {
+      page: 1,
+      pageSize: 20,
+      totalCount: data.length,
+      totalPages: 1,
+      hasNextPage: false,
+      hasPreviousPage: false,
+      ...meta,
+    },
+  };
+}
 
 describe('ServiceTimeOffsResource', () => {
   let client: WiilClient;
@@ -27,31 +74,19 @@ describe('ServiceTimeOffsResource', () => {
 
   describe('create', () => {
     it('should create a specific (one-time) time off', async () => {
-      const startDate = Date.now();
-      const endDate = Date.now() + 7 * 24 * 60 * 60 * 1000;
-
-      const input = {
+      const input: CreateServiceProviderTimeOff = {
         providerId: 'person_123',
         type: ServiceProviderTimeOffType.SPECIFIC,
-        startDate,
-        endDate,
-        reason: 'Annual vacation',
-      };
-
-      const mockResponse: ServiceProviderTimeOff = {
-        id: 'to_123',
-        providerId: 'person_123',
-        type: ServiceProviderTimeOffType.SPECIFIC,
-        startDate,
-        endDate,
+        startDate: TIMESTAMP,
+        endDate: TIMESTAMP + 7 * DAY,
         reason: 'Annual vacation',
         status: ServiceProviderTimeOffStatus.PENDING,
-        createdAt: Date.now(),
-        updatedAt: Date.now(),
       };
 
+      const mockResponse = buildTimeOff();
+
       nock(BASE_URL)
-        .post('/service-time-offs', input)
+        .post('/service-providers/time-off', input)
         .matchHeader('X-Wiil-Api-Key', API_KEY)
         .reply(200, {
           success: true,
@@ -69,33 +104,29 @@ describe('ServiceTimeOffsResource', () => {
     });
 
     it('should create a recurring time off', async () => {
-      const startDate = Date.now();
-      const endDate = Date.now() + 2 * 60 * 60 * 1000;
-
-      const input = {
+      const input: CreateServiceProviderTimeOff = {
         providerId: 'person_456',
         type: ServiceProviderTimeOffType.RECURRING,
-        startDate,
-        endDate,
+        startDate: TIMESTAMP + 12 * HOUR,
+        endDate: TIMESTAMP + 13 * HOUR,
         recurrence: { dayOfWeek: ['1', '2', '3', '4', '5'] },
         reason: 'Daily lunch break',
+        status: ServiceProviderTimeOffStatus.APPROVED,
       };
 
-      const mockResponse: ServiceProviderTimeOff = {
+      const mockResponse = buildTimeOff({
         id: 'to_456',
         providerId: 'person_456',
         type: ServiceProviderTimeOffType.RECURRING,
-        startDate,
-        endDate,
+        startDate: TIMESTAMP + 12 * HOUR,
+        endDate: TIMESTAMP + 13 * HOUR,
         recurrence: { dayOfWeek: ['1', '2', '3', '4', '5'] },
         reason: 'Daily lunch break',
-        status: ServiceProviderTimeOffStatus.PENDING,
-        createdAt: Date.now(),
-        updatedAt: Date.now(),
-      };
+        status: ServiceProviderTimeOffStatus.APPROVED,
+      });
 
       nock(BASE_URL)
-        .post('/service-time-offs', input)
+        .post('/service-providers/time-off', input)
         .matchHeader('X-Wiil-Api-Key', API_KEY)
         .reply(200, {
           success: true,
@@ -111,29 +142,23 @@ describe('ServiceTimeOffsResource', () => {
     });
 
     it('should create time off without reason', async () => {
-      const startDate = Date.now();
-      const endDate = Date.now() + 24 * 60 * 60 * 1000;
-
-      const input = {
+      const input: CreateServiceProviderTimeOff = {
         providerId: 'person_789',
         type: ServiceProviderTimeOffType.SPECIFIC,
-        startDate,
-        endDate,
+        startDate: TIMESTAMP,
+        endDate: TIMESTAMP + DAY,
+        status: ServiceProviderTimeOffStatus.PENDING,
       };
 
-      const mockResponse: ServiceProviderTimeOff = {
+      const mockResponse = buildTimeOff({
         id: 'to_789',
         providerId: 'person_789',
-        type: ServiceProviderTimeOffType.SPECIFIC,
-        startDate,
-        endDate,
-        status: ServiceProviderTimeOffStatus.PENDING,
-        createdAt: Date.now(),
-        updatedAt: Date.now(),
-      };
+        endDate: TIMESTAMP + DAY,
+        reason: null,
+      });
 
       nock(BASE_URL)
-        .post('/service-time-offs', input)
+        .post('/service-providers/time-off', input)
         .matchHeader('X-Wiil-Api-Key', API_KEY)
         .reply(200, {
           success: true,
@@ -143,26 +168,32 @@ describe('ServiceTimeOffsResource', () => {
 
       const result = await client.serviceTimeOffs.create(input);
 
-      expect(result.reason).toBeUndefined();
+      expect(result.id).toBe('to_789');
+      expect(result.reason).toBeNull();
+    });
+
+    it('should throw validation error for an invalid recurrence day', async () => {
+      const input: CreateServiceProviderTimeOff = {
+        providerId: 'person_456',
+        type: ServiceProviderTimeOffType.RECURRING,
+        startDate: TIMESTAMP,
+        endDate: TIMESTAMP + HOUR,
+        recurrence: { dayOfWeek: ['7'] },
+        status: ServiceProviderTimeOffStatus.PENDING,
+      };
+
+      await expect(
+        client.serviceTimeOffs.create(input)
+      ).rejects.toThrow(WiilValidationError);
     });
   });
 
   describe('get', () => {
     it('should retrieve a time off record by ID', async () => {
-      const mockResponse: ServiceProviderTimeOff = {
-        id: 'to_123',
-        providerId: 'person_123',
-        type: ServiceProviderTimeOffType.SPECIFIC,
-        startDate: Date.now(),
-        endDate: Date.now() + 7 * 24 * 60 * 60 * 1000,
-        reason: 'Vacation',
-        status: ServiceProviderTimeOffStatus.APPROVED,
-        createdAt: Date.now(),
-        updatedAt: Date.now(),
-      };
+      const mockResponse = buildTimeOff({ status: ServiceProviderTimeOffStatus.APPROVED });
 
       nock(BASE_URL)
-        .get('/service-time-offs/to_123')
+        .get('/service-providers/time-off/to_123')
         .matchHeader('X-Wiil-Api-Key', API_KEY)
         .reply(200, {
           success: true,
@@ -178,10 +209,10 @@ describe('ServiceTimeOffsResource', () => {
 
     it('should throw API error when time off not found', async () => {
       nock(BASE_URL)
-        .get('/service-time-offs/invalid_id')
+        .get('/service-providers/time-off/invalid_id')
         .reply(404, {
           success: false,
-          error: { code: 'NOT_FOUND', message: 'Time off record not found' },
+          error: { code: 'NOT_FOUND', message: 'Time off not found' },
           metadata: { timestamp: Date.now(), version: 'v1' },
         });
 
@@ -193,46 +224,20 @@ describe('ServiceTimeOffsResource', () => {
 
   describe('getByProvider', () => {
     it('should retrieve time off records by provider ID', async () => {
-      const mockTimeOffs: ServiceProviderTimeOff[] = [
-        {
-          id: 'to_1',
-          providerId: 'person_123',
-          type: ServiceProviderTimeOffType.SPECIFIC,
-          startDate: Date.now(),
-          endDate: Date.now() + 7 * 24 * 60 * 60 * 1000,
-          reason: 'Vacation',
-          status: ServiceProviderTimeOffStatus.APPROVED,
-          createdAt: Date.now(),
-          updatedAt: Date.now(),
-        },
-        {
+      const mockResponse = buildPage([
+        buildTimeOff({ id: 'to_1' }),
+        buildTimeOff({
           id: 'to_2',
-          providerId: 'person_123',
           type: ServiceProviderTimeOffType.RECURRING,
-          startDate: Date.now(),
-          endDate: Date.now() + 60 * 60 * 1000,
-          recurrence: { dayOfWeek: ['1', '2', '3', '4', '5'] },
-          reason: 'Lunch break',
-          status: ServiceProviderTimeOffStatus.APPROVED,
-          createdAt: Date.now(),
-          updatedAt: Date.now(),
-        },
-      ];
-
-      const mockResponse: PaginatedResultType<ServiceProviderTimeOff> = {
-        data: mockTimeOffs,
-        meta: {
-          page: 1,
-          pageSize: 20,
-          totalCount: 2,
-          totalPages: 1,
-          hasNextPage: false,
-          hasPreviousPage: false,
-        },
-      };
+          startDate: TIMESTAMP + 12 * HOUR,
+          endDate: TIMESTAMP + 13 * HOUR,
+          recurrence: { dayOfWeek: ['1', '3'] },
+          reason: 'Weekly training',
+        }),
+      ]);
 
       nock(BASE_URL)
-        .get('/service-time-offs/by-provider/person_123')
+        .get('/service-providers/time-off/by-provider/person_123')
         .matchHeader('X-Wiil-Api-Key', API_KEY)
         .reply(200, {
           success: true,
@@ -247,20 +252,17 @@ describe('ServiceTimeOffsResource', () => {
     });
 
     it('should get provider time offs with pagination', async () => {
-      const mockResponse: PaginatedResultType<ServiceProviderTimeOff> = {
-        data: [],
-        meta: {
-          page: 2,
-          pageSize: 10,
-          totalCount: 25,
-          totalPages: 3,
-          hasNextPage: true,
-          hasPreviousPage: true,
-        },
-      };
+      const mockResponse = buildPage([], {
+        page: 2,
+        pageSize: 10,
+        totalCount: 15,
+        totalPages: 2,
+        hasNextPage: false,
+        hasPreviousPage: true,
+      });
 
       nock(BASE_URL)
-        .get('/service-time-offs/by-provider/person_456')
+        .get('/service-providers/time-off/by-provider/person_456')
         .query({ page: '2', pageSize: '10' })
         .matchHeader('X-Wiil-Api-Key', API_KEY)
         .reply(200, {
@@ -275,52 +277,19 @@ describe('ServiceTimeOffsResource', () => {
       });
 
       expect(result.meta.page).toBe(2);
-      expect(result.meta.hasNextPage).toBe(true);
+      expect(result.meta.hasPreviousPage).toBe(true);
     });
   });
 
   describe('getByDateRange', () => {
     it('should retrieve time off records within a date range', async () => {
-      const startDate = Date.now();
-      const endDate = Date.now() + 7 * 24 * 60 * 60 * 1000;
+      const startDate = TIMESTAMP;
+      const endDate = TIMESTAMP + 30 * DAY;
 
-      const mockTimeOffs: ServiceProviderTimeOff[] = [
-        {
-          id: 'to_1',
-          providerId: 'person_1',
-          type: ServiceProviderTimeOffType.SPECIFIC,
-          startDate: startDate + 1 * 24 * 60 * 60 * 1000,
-          endDate: startDate + 3 * 24 * 60 * 60 * 1000,
-          status: ServiceProviderTimeOffStatus.APPROVED,
-          createdAt: Date.now(),
-          updatedAt: Date.now(),
-        },
-        {
-          id: 'to_2',
-          providerId: 'person_2',
-          type: ServiceProviderTimeOffType.SPECIFIC,
-          startDate: startDate + 5 * 24 * 60 * 60 * 1000,
-          endDate: startDate + 6 * 24 * 60 * 60 * 1000,
-          status: ServiceProviderTimeOffStatus.PENDING,
-          createdAt: Date.now(),
-          updatedAt: Date.now(),
-        },
-      ];
-
-      const mockResponse: PaginatedResultType<ServiceProviderTimeOff> = {
-        data: mockTimeOffs,
-        meta: {
-          page: 1,
-          pageSize: 20,
-          totalCount: 2,
-          totalPages: 1,
-          hasNextPage: false,
-          hasPreviousPage: false,
-        },
-      };
+      const mockResponse = buildPage([buildTimeOff({ id: 'to_1' })]);
 
       nock(BASE_URL)
-        .get('/service-time-offs/by-date-range')
+        .get('/service-providers/time-off/by-date-range/person_123')
         .query({ startDate: startDate.toString(), endDate: endDate.toString() })
         .matchHeader('X-Wiil-Api-Key', API_KEY)
         .reply(200, {
@@ -329,35 +298,29 @@ describe('ServiceTimeOffsResource', () => {
           metadata: { timestamp: Date.now(), version: 'v1' },
         });
 
-      const result = await client.serviceTimeOffs.getByDateRange(startDate, endDate);
+      const result = await client.serviceTimeOffs.getByDateRange('person_123', startDate, endDate);
 
-      expect(result.data).toHaveLength(2);
-      expect(result.meta.totalCount).toBe(2);
+      expect(result.data).toHaveLength(1);
+      expect(result.data[0].providerId).toBe('person_123');
     });
 
     it('should get date range time offs with pagination', async () => {
-      const startDate = Date.now();
-      const endDate = Date.now() + 30 * 24 * 60 * 60 * 1000;
+      const startDate = TIMESTAMP;
+      const endDate = TIMESTAMP + 30 * DAY;
 
-      const mockResponse: PaginatedResultType<ServiceProviderTimeOff> = {
-        data: [],
-        meta: {
-          page: 1,
-          pageSize: 15,
-          totalCount: 45,
-          totalPages: 3,
-          hasNextPage: true,
-          hasPreviousPage: false,
-        },
-      };
+      const mockResponse = buildPage([], {
+        page: 1,
+        pageSize: 10,
+        totalCount: 0,
+      });
 
       nock(BASE_URL)
-        .get('/service-time-offs/by-date-range')
+        .get('/service-providers/time-off/by-date-range/person_123')
         .query({
           startDate: startDate.toString(),
           endDate: endDate.toString(),
           page: '1',
-          pageSize: '15',
+          pageSize: '10',
         })
         .matchHeader('X-Wiil-Api-Key', API_KEY)
         .reply(200, {
@@ -366,38 +329,27 @@ describe('ServiceTimeOffsResource', () => {
           metadata: { timestamp: Date.now(), version: 'v1' },
         });
 
-      const result = await client.serviceTimeOffs.getByDateRange(startDate, endDate, {
+      const result = await client.serviceTimeOffs.getByDateRange('person_123', startDate, endDate, {
         page: 1,
-        pageSize: 15,
+        pageSize: 10,
       });
 
-      expect(result.meta.totalPages).toBe(3);
+      expect(result.meta.pageSize).toBe(10);
+      expect(result.data).toHaveLength(0);
     });
   });
 
   describe('update', () => {
     it('should update time off end date', async () => {
-      const newEndDate = Date.now() + 14 * 24 * 60 * 60 * 1000;
-
-      const input = {
+      const input: UpdateServiceProviderTimeOff = {
         id: 'to_123',
-        endDate: newEndDate,
+        endDate: TIMESTAMP + 14 * DAY,
       };
 
-      const mockResponse: ServiceProviderTimeOff = {
-        id: 'to_123',
-        providerId: 'person_123',
-        type: ServiceProviderTimeOffType.SPECIFIC,
-        startDate: Date.now(),
-        endDate: newEndDate,
-        reason: 'Extended vacation',
-        status: ServiceProviderTimeOffStatus.PENDING,
-        createdAt: Date.now(),
-        updatedAt: Date.now(),
-      };
+      const mockResponse = buildTimeOff({ endDate: TIMESTAMP + 14 * DAY });
 
       nock(BASE_URL)
-        .patch('/service-time-offs', input)
+        .patch('/service-providers/time-off/to_123', input)
         .matchHeader('X-Wiil-Api-Key', API_KEY)
         .reply(200, {
           success: true,
@@ -407,29 +359,19 @@ describe('ServiceTimeOffsResource', () => {
 
       const result = await client.serviceTimeOffs.update(input);
 
-      expect(result.endDate).toBe(newEndDate);
+      expect(result.endDate).toBe(TIMESTAMP + 14 * DAY);
     });
 
     it('should update time off reason', async () => {
-      const input = {
-        id: 'to_456',
-        reason: 'Medical leave',
+      const input: UpdateServiceProviderTimeOff = {
+        id: 'to_123',
+        reason: 'Extended family vacation',
       };
 
-      const mockResponse: ServiceProviderTimeOff = {
-        id: 'to_456',
-        providerId: 'person_456',
-        type: ServiceProviderTimeOffType.SPECIFIC,
-        startDate: Date.now(),
-        endDate: Date.now() + 3 * 24 * 60 * 60 * 1000,
-        reason: 'Medical leave',
-        status: ServiceProviderTimeOffStatus.APPROVED,
-        createdAt: Date.now(),
-        updatedAt: Date.now(),
-      };
+      const mockResponse = buildTimeOff({ reason: 'Extended family vacation' });
 
       nock(BASE_URL)
-        .patch('/service-time-offs', input)
+        .patch('/service-providers/time-off/to_123', input)
         .matchHeader('X-Wiil-Api-Key', API_KEY)
         .reply(200, {
           success: true,
@@ -439,26 +381,19 @@ describe('ServiceTimeOffsResource', () => {
 
       const result = await client.serviceTimeOffs.update(input);
 
-      expect(result.reason).toBe('Medical leave');
+      expect(result.reason).toBe('Extended family vacation');
     });
-  });
 
-  describe('approve', () => {
-    it('should approve a pending time off request', async () => {
-      const mockResponse: ServiceProviderTimeOff = {
+    it('should approve a pending time off request by setting status', async () => {
+      const input: UpdateServiceProviderTimeOff = {
         id: 'to_123',
-        providerId: 'person_123',
-        type: ServiceProviderTimeOffType.SPECIFIC,
-        startDate: Date.now(),
-        endDate: Date.now() + 7 * 24 * 60 * 60 * 1000,
-        reason: 'Vacation',
         status: ServiceProviderTimeOffStatus.APPROVED,
-        createdAt: Date.now(),
-        updatedAt: Date.now(),
       };
 
+      const mockResponse = buildTimeOff({ status: ServiceProviderTimeOffStatus.APPROVED });
+
       nock(BASE_URL)
-        .post('/service-time-offs/to_123/approve', {})
+        .patch('/service-providers/time-off/to_123', input)
         .matchHeader('X-Wiil-Api-Key', API_KEY)
         .reply(200, {
           success: true,
@@ -466,54 +401,24 @@ describe('ServiceTimeOffsResource', () => {
           metadata: { timestamp: Date.now(), version: 'v1' },
         });
 
-      const result = await client.serviceTimeOffs.approve('to_123');
+      const result = await client.serviceTimeOffs.update(input);
 
       expect(result.status).toBe(ServiceProviderTimeOffStatus.APPROVED);
     });
-  });
 
-  describe('reject', () => {
-    it('should reject a pending time off request with reason', async () => {
-      const mockResponse: ServiceProviderTimeOff = {
-        id: 'to_123',
-        providerId: 'person_123',
-        type: ServiceProviderTimeOffType.SPECIFIC,
-        startDate: Date.now(),
-        endDate: Date.now() + 7 * 24 * 60 * 60 * 1000,
-        reason: 'Vacation',
-        status: ServiceProviderTimeOffStatus.REJECTED,
-        createdAt: Date.now(),
-        updatedAt: Date.now(),
-      };
-
-      nock(BASE_URL)
-        .post('/service-time-offs/to_123/reject', { reason: 'Schedule conflict' })
-        .matchHeader('X-Wiil-Api-Key', API_KEY)
-        .reply(200, {
-          success: true,
-          data: mockResponse,
-          metadata: { timestamp: Date.now(), version: 'v1' },
-        });
-
-      const result = await client.serviceTimeOffs.reject('to_123', 'Schedule conflict');
-
-      expect(result.status).toBe(ServiceProviderTimeOffStatus.REJECTED);
-    });
-
-    it('should reject without providing a reason', async () => {
-      const mockResponse: ServiceProviderTimeOff = {
+    it('should reject a pending time off request by setting status', async () => {
+      const input: UpdateServiceProviderTimeOff = {
         id: 'to_456',
-        providerId: 'person_456',
-        type: ServiceProviderTimeOffType.SPECIFIC,
-        startDate: Date.now(),
-        endDate: Date.now() + 3 * 24 * 60 * 60 * 1000,
         status: ServiceProviderTimeOffStatus.REJECTED,
-        createdAt: Date.now(),
-        updatedAt: Date.now(),
       };
 
+      const mockResponse = buildTimeOff({
+        id: 'to_456',
+        status: ServiceProviderTimeOffStatus.REJECTED,
+      });
+
       nock(BASE_URL)
-        .post('/service-time-offs/to_456/reject', { reason: undefined })
+        .patch('/service-providers/time-off/to_456', input)
         .matchHeader('X-Wiil-Api-Key', API_KEY)
         .reply(200, {
           success: true,
@@ -521,7 +426,7 @@ describe('ServiceTimeOffsResource', () => {
           metadata: { timestamp: Date.now(), version: 'v1' },
         });
 
-      const result = await client.serviceTimeOffs.reject('to_456');
+      const result = await client.serviceTimeOffs.update(input);
 
       expect(result.status).toBe(ServiceProviderTimeOffStatus.REJECTED);
     });
@@ -530,7 +435,7 @@ describe('ServiceTimeOffsResource', () => {
   describe('delete', () => {
     it('should delete a time off record', async () => {
       nock(BASE_URL)
-        .delete('/service-time-offs/to_123')
+        .delete('/service-providers/time-off/to_123')
         .matchHeader('X-Wiil-Api-Key', API_KEY)
         .reply(200, {
           success: true,
@@ -544,10 +449,10 @@ describe('ServiceTimeOffsResource', () => {
 
     it('should throw API error when time off not found', async () => {
       nock(BASE_URL)
-        .delete('/service-time-offs/invalid_id')
+        .delete('/service-providers/time-off/invalid_id')
         .reply(404, {
           success: false,
-          error: { code: 'NOT_FOUND', message: 'Time off record not found' },
+          error: { code: 'NOT_FOUND', message: 'Time off not found' },
           metadata: { timestamp: Date.now(), version: 'v1' },
         });
 
@@ -557,151 +462,37 @@ describe('ServiceTimeOffsResource', () => {
     });
   });
 
-  describe('list', () => {
-    it('should list time off records with pagination', async () => {
-      const mockTimeOffs: ServiceProviderTimeOff[] = [
-        {
-          id: 'to_1',
-          providerId: 'person_1',
-          type: ServiceProviderTimeOffType.SPECIFIC,
-          startDate: Date.now(),
-          endDate: Date.now() + 7 * 24 * 60 * 60 * 1000,
-          status: ServiceProviderTimeOffStatus.APPROVED,
-          createdAt: Date.now(),
-          updatedAt: Date.now(),
-        },
-        {
-          id: 'to_2',
-          providerId: 'person_2',
-          type: ServiceProviderTimeOffType.RECURRING,
-          startDate: Date.now(),
-          endDate: Date.now() + 60 * 60 * 1000,
-          recurrence: { dayOfWeek: ['1', '3', '5'] },
-          status: ServiceProviderTimeOffStatus.PENDING,
-          createdAt: Date.now(),
-          updatedAt: Date.now(),
-        },
-      ];
-
-      const mockResponse: PaginatedResultType<ServiceProviderTimeOff> = {
-        data: mockTimeOffs,
-        meta: {
-          page: 1,
-          pageSize: 20,
-          totalCount: 2,
-          totalPages: 1,
-          hasNextPage: false,
-          hasPreviousPage: false,
-        },
-      };
-
-      nock(BASE_URL)
-        .get('/service-time-offs')
-        .matchHeader('X-Wiil-Api-Key', API_KEY)
-        .reply(200, {
-          success: true,
-          data: mockResponse,
-          metadata: { timestamp: Date.now(), version: 'v1' },
-        });
-
-      const result = await client.serviceTimeOffs.list();
-
-      expect(result.data).toHaveLength(2);
-      expect(result.meta.totalCount).toBe(2);
-    });
-
-    it('should list time offs with custom pagination parameters', async () => {
-      const mockResponse: PaginatedResultType<ServiceProviderTimeOff> = {
-        data: [],
-        meta: {
-          page: 3,
-          pageSize: 25,
-          totalCount: 100,
-          totalPages: 4,
-          hasNextPage: true,
-          hasPreviousPage: true,
-        },
-      };
-
-      nock(BASE_URL)
-        .get('/service-time-offs')
-        .query({ page: '3', pageSize: '25' })
-        .matchHeader('X-Wiil-Api-Key', API_KEY)
-        .reply(200, {
-          success: true,
-          data: mockResponse,
-          metadata: { timestamp: Date.now(), version: 'v1' },
-        });
-
-      const result = await client.serviceTimeOffs.list({
-        page: 3,
-        pageSize: 25,
-      });
-
-      expect(result.meta.page).toBe(3);
-      expect(result.meta.pageSize).toBe(25);
-    });
-  });
-
   describe('createBatch', () => {
     it('should create multiple time off records in batch', async () => {
-      const now = Date.now();
-      const input = [
+      const input: CreateServiceProviderTimeOff[] = [
         {
           providerId: 'person_1',
           type: ServiceProviderTimeOffType.SPECIFIC,
-          startDate: now,
-          endDate: now + 7 * 24 * 60 * 60 * 1000,
-          reason: 'Vacation',
+          startDate: TIMESTAMP,
+          endDate: TIMESTAMP + DAY,
+          reason: 'Holiday',
+          status: ServiceProviderTimeOffStatus.PENDING,
         },
         {
           providerId: 'person_2',
           type: ServiceProviderTimeOffType.SPECIFIC,
-          startDate: now,
-          endDate: now + 3 * 24 * 60 * 60 * 1000,
-          reason: 'Personal day',
+          startDate: TIMESTAMP,
+          endDate: TIMESTAMP + DAY,
+          reason: 'Holiday',
+          status: ServiceProviderTimeOffStatus.PENDING,
         },
       ];
 
-      const mockTimeOffs: ServiceProviderTimeOff[] = [
-        {
-          id: 'to_1',
-          providerId: 'person_1',
-          type: ServiceProviderTimeOffType.SPECIFIC,
-          startDate: now,
-          endDate: now + 7 * 24 * 60 * 60 * 1000,
-          reason: 'Vacation',
-          status: ServiceProviderTimeOffStatus.PENDING,
-          createdAt: Date.now(),
-          updatedAt: Date.now(),
-        },
-        {
-          id: 'to_2',
-          providerId: 'person_2',
-          type: ServiceProviderTimeOffType.SPECIFIC,
-          startDate: now,
-          endDate: now + 3 * 24 * 60 * 60 * 1000,
-          reason: 'Personal day',
-          status: ServiceProviderTimeOffStatus.PENDING,
-          createdAt: Date.now(),
-          updatedAt: Date.now(),
-        },
-      ];
-
-      const mockResponse: PaginatedResultType<ServiceProviderTimeOff> = {
-        data: mockTimeOffs,
-        meta: {
-          page: 1,
-          pageSize: 2,
-          totalCount: 2,
-          totalPages: 1,
-          hasNextPage: false,
-          hasPreviousPage: false,
-        },
-      };
+      const mockResponse = buildPage(
+        [
+          buildTimeOff({ id: 'to_1', providerId: 'person_1', endDate: TIMESTAMP + DAY, reason: 'Holiday' }),
+          buildTimeOff({ id: 'to_2', providerId: 'person_2', endDate: TIMESTAMP + DAY, reason: 'Holiday' }),
+        ],
+        { pageSize: 2 }
+      );
 
       nock(BASE_URL)
-        .post('/service-time-offs/batch', input)
+        .post('/service-providers/time-off/batch', input)
         .matchHeader('X-Wiil-Api-Key', API_KEY)
         .reply(200, {
           success: true,
@@ -712,22 +503,46 @@ describe('ServiceTimeOffsResource', () => {
       const result = await client.serviceTimeOffs.createBatch(input);
 
       expect(result.data).toHaveLength(2);
-      expect(result.data[0].reason).toBe('Vacation');
-      expect(result.data[1].reason).toBe('Personal day');
+      expect(result.data[0].providerId).toBe('person_1');
+      expect(result.data[1].providerId).toBe('person_2');
     });
 
     it('should throw validation error when batch exceeds limit', async () => {
-      const now = Date.now();
-      const input = Array(51).fill({
-        providerId: 'person_123',
+      const input: CreateServiceProviderTimeOff[] = Array(51).fill({
+        providerId: 'person_1',
         type: ServiceProviderTimeOffType.SPECIFIC,
-        startDate: now,
-        endDate: now + 24 * 60 * 60 * 1000,
+        startDate: TIMESTAMP,
+        endDate: TIMESTAMP + DAY,
+        status: ServiceProviderTimeOffStatus.PENDING,
       });
 
       await expect(
         client.serviceTimeOffs.createBatch(input)
       ).rejects.toThrow('Batch size exceeds maximum limit of 50');
+    });
+
+    it('should throw validation error for an invalid item', async () => {
+      const input: CreateServiceProviderTimeOff[] = [
+        {
+          providerId: 'person_1',
+          type: ServiceProviderTimeOffType.SPECIFIC,
+          startDate: TIMESTAMP,
+          endDate: TIMESTAMP + DAY,
+          status: ServiceProviderTimeOffStatus.PENDING,
+        },
+        {
+          providerId: 'person_2',
+          type: ServiceProviderTimeOffType.RECURRING,
+          startDate: TIMESTAMP,
+          endDate: TIMESTAMP + HOUR,
+          recurrence: { dayOfWeek: [] },
+          status: ServiceProviderTimeOffStatus.PENDING,
+        },
+      ];
+
+      await expect(
+        client.serviceTimeOffs.createBatch(input)
+      ).rejects.toThrow('Validation failed for item at index 1');
     });
   });
 });

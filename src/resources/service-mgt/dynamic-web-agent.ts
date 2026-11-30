@@ -5,11 +5,12 @@
 
 import {
   DynamicWebAgentSetup,
+  DynamicWebAgentSchema,
   UpdateDynamicWebAgent,
+  UpdateDynamicWebAgentSchema,
   DynamicWebAgentSetupResult,
   DynamicAgentProcessingState,
-  DynamicSTTModelConfiguration,
-  DynamicTTSModelConfiguration,
+  DynamicModelConfiguration,
 } from 'wiil-core-js';
 import { HttpClient } from '../../client/HttpClient';
 import { WiilValidationError } from '../../errors/WiilError';
@@ -72,6 +73,7 @@ export interface WebAgentCreateOptions {
  *   websiteUrl: 'https://example.com',
  *   communicationType: OttCommunicationType.TEXT,
  *   language: 'en-US',
+ *   isCustomVoice: false,
  *   capabilities: [BusinessSupportServices.APPOINTMENT_MANAGEMENT],
  *   role_template_identifier: AgentRoleTemplateIdentifier.CUSTOMER_SUPPORT_GENERAL
  * });
@@ -106,7 +108,8 @@ export class DynamicWebAgentResource {
    *
    * @param data - Web agent configuration data
    * @param options - Creation options for polling and logging behavior
-   * @returns Promise resolving to the setup result including integration snippets
+   * @returns Promise resolving to the setup result; `integrationSnippets` is present once setup
+   * completes and absent while it is pending
    *
    * @throws {@link WiilValidationError} - When input validation fails
    * @throws {@link WiilAPIError} - When the API returns an error
@@ -128,16 +131,20 @@ export class DynamicWebAgentResource {
    *   websiteUrl: 'https://example.com',
    *   communicationType: OttCommunicationType.UNIFIED,
    *   language: 'en-US',
+   *   isCustomVoice: false,
    *   capabilities: [BusinessSupportServices.APPOINTMENT_MANAGEMENT],
    *   role_template_identifier: AgentRoleTemplateIdentifier.CUSTOMER_SUPPORT_GENERAL,
    *   sttConfiguration: {
    *     providerType: SupportedProprietor.DEEPGRAM,
-   *     providerModelId: 'nova-2'
+   *     providerModelId: 'nova-2',
+   *     languageId: 'en'
    *   },
    *   ttsConfiguration: {
    *     providerType: SupportedProprietor.ELEVENLABS,
    *     providerModelId: 'eleven_turbo_v2',
-   *     voiceId: 'voice_123'
+   *     languageId: 'en',
+   *     voiceId: 'voice_123',
+   *     isCustomVoice: false
    *   }
    * });
    * console.log('Integration snippets:', result.integrationSnippets);
@@ -175,7 +182,8 @@ export class DynamicWebAgentResource {
     // Create the agent
     const initialResult = await this.http.post<DynamicWebAgentSetup, DynamicWebAgentSetupResult>(
       this.resource_path,
-      data
+      data,
+      DynamicWebAgentSchema
     );
 
     // If not polling, return immediately
@@ -263,7 +271,8 @@ export class DynamicWebAgentResource {
 
     return this.http.patch<UpdateDynamicWebAgent, DynamicWebAgentSetupResult>(
       this.resource_path,
-      data
+      data,
+      UpdateDynamicWebAgentSchema
     );
   }
 
@@ -373,8 +382,8 @@ export class DynamicWebAgentResource {
    * @private
    */
   private async validateModelConfigurations(
-    sttConfig?: DynamicSTTModelConfiguration | null,
-    ttsConfig?: DynamicTTSModelConfiguration | null
+    sttConfig?: DynamicModelConfiguration | null,
+    ttsConfig?: DynamicModelConfiguration | null
   ): Promise<void> {
     const validationPromises: Promise<void>[] = [];
 

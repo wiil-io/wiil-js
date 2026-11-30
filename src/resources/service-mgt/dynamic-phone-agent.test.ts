@@ -12,6 +12,7 @@ import {
   BusinessSupportServices,
   AgentRoleTemplateIdentifier,
 } from 'wiil-core-js';
+import { WiilValidationError } from '../../errors/WiilError';
 
 const BASE_URL = 'https://api.wiil.io/v1';
 const API_KEY = 'test-api-key';
@@ -35,6 +36,7 @@ describe('DynamicPhoneAgentResource', () => {
       const input: DynamicPhoneAgentSetup = {
         assistantName: 'Customer Service Agent',
         language: 'en-US',
+        isCustomVoice: false,
         capabilities: [BusinessSupportServices.APPOINTMENT_MANAGEMENT],
         role_template_identifier: AgentRoleTemplateIdentifier.CUSTOMER_SUPPORT_GENERAL,
         phoneConfigurationId: 'phone_config_123',
@@ -73,6 +75,7 @@ describe('DynamicPhoneAgentResource', () => {
       const input: DynamicPhoneAgentSetup = {
         assistantName: 'Voice Agent',
         language: 'en-US',
+        isCustomVoice: false,
         capabilities: [BusinessSupportServices.APPOINTMENT_MANAGEMENT],
         phoneConfigurationId: 'phone_config_123',
         sttConfiguration: {
@@ -85,6 +88,7 @@ describe('DynamicPhoneAgentResource', () => {
           providerModelId: 'eleven_turbo_v2',
           languageId: 'en-US',
           voiceId: 'voice_rachel',
+          isCustomVoice: false,
         },
       };
 
@@ -125,6 +129,60 @@ describe('DynamicPhoneAgentResource', () => {
       expect(result.success).toBe(true);
       expect(result.agentConfigurationId).toBe('agent_456');
       expect(result.phoneNumber).toBe('+15559876543');
+    });
+    it('should return a pending setup result without phoneNumber', async () => {
+      const input: DynamicPhoneAgentSetup = {
+        assistantName: 'Pending Agent',
+        language: 'en-US',
+        isCustomVoice: false,
+        capabilities: [BusinessSupportServices.APPOINTMENT_MANAGEMENT],
+        phoneConfigurationId: 'phone_config_123',
+      };
+
+      const mockResponse: DynamicPhoneAgentSetupResult = {
+        id: 'setup_pending',
+        processingState: {
+          status: 'pending',
+          progressPercentage: 0,
+        },
+      };
+
+      nock(BASE_URL)
+        .post('/dynamic-setup/phone-agent', input)
+        .matchHeader('X-Wiil-Api-Key', API_KEY)
+        .reply(200, {
+          success: true,
+          data: mockResponse,
+          metadata: { timestamp: Date.now(), version: 'v1' },
+        });
+
+      const result = await client.dynamicPhoneAgent.create(input, { pollUntilComplete: false, silent: true });
+
+      expect(result.processingState.status).toBe('pending');
+      expect(result.phoneNumber).toBeUndefined();
+    });
+
+    it('should reject an STT configuration without a TTS configuration', async () => {
+      const input: DynamicPhoneAgentSetup = {
+        assistantName: 'Pending Agent',
+        language: 'en-US',
+        isCustomVoice: false,
+        capabilities: [BusinessSupportServices.APPOINTMENT_MANAGEMENT],
+        phoneConfigurationId: 'phone_config_123',
+        sttConfiguration: {
+          providerType: SupportedProprietor.DEEPGRAM,
+          providerModelId: 'nova-2',
+          languageId: 'en-US',
+        },
+      };
+
+      nock(BASE_URL)
+        .get('/support-models/supports/Deepgram/nova-2')
+        .reply(200, { success: true, data: true, metadata: { timestamp: Date.now(), version: 'v1' } });
+
+      await expect(
+        client.dynamicPhoneAgent.create(input, { pollUntilComplete: false, silent: true })
+      ).rejects.toThrow(WiilValidationError);
     });
   });
 

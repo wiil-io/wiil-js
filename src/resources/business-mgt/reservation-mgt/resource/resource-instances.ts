@@ -9,13 +9,11 @@ import {
   CreateResourceInstanceSchema,
   UpdateResourceInstance,
   UpdateResourceInstanceSchema,
+  ResourceInstanceStatus,
   PaginatedResultType,
   PaginationRequest,
 } from 'wiil-core-js';
 import { HttpClient } from '../../../../client/HttpClient';
-import { WiilValidationError } from '../../../../errors/WiilError';
-
-const BATCH_LIMIT = 100;
 
 /**
  * Resource class for managing resource instances in the WIIL Platform.
@@ -108,7 +106,7 @@ export class ResourceInstancesResource {
    * @throws {@link WiilNetworkError} - When network communication fails
    */
   public async getByStatus(
-    status: string,
+    status: ResourceInstanceStatus,
     params?: Partial<PaginationRequest>
   ): Promise<PaginatedResultType<ResourceInstance>> {
     const queryParams = new URLSearchParams();
@@ -122,8 +120,9 @@ export class ResourceInstancesResource {
   }
 
   /**
-   * Retrieves available resource instances.
+   * Retrieves available instances of a reservation resource.
    *
+   * @param resourceId - Parent reservation resource ID
    * @param params - Optional pagination parameters
    * @returns Promise resolving to paginated list of available instances
    *
@@ -131,14 +130,16 @@ export class ResourceInstancesResource {
    * @throws {@link WiilNetworkError} - When network communication fails
    */
   public async getAvailable(
+    resourceId: string,
     params?: Partial<PaginationRequest>
   ): Promise<PaginatedResultType<ResourceInstance>> {
     const queryParams = new URLSearchParams();
+    queryParams.append('resourceId', resourceId);
 
     if (params?.page) queryParams.append('page', params.page.toString());
     if (params?.pageSize) queryParams.append('pageSize', params.pageSize.toString());
 
-    const path = `${this.resource_path}/available${queryParams.toString() ? `?${queryParams.toString()}` : ''}`;
+    const path = `${this.resource_path}/available?${queryParams.toString()}`;
 
     return this.http.get<PaginatedResultType<ResourceInstance>>(path);
   }
@@ -165,18 +166,21 @@ export class ResourceInstancesResource {
   /**
    * Updates the operational status of a resource instance.
    *
+   * @remarks
+   * Sends a partial update carrying only the status. A resource instance whose
+   * status is not `available` must have `isAvailable` set to false; use
+   * {@link ResourceInstancesResource.update} to change both together.
+   *
    * @param id - Resource instance ID
    * @param status - New operational status
    * @returns Promise resolving to the updated instance
    *
+   * @throws {@link WiilValidationError} - When input validation fails
    * @throws {@link WiilAPIError} - When the instance is not found or API returns an error
    * @throws {@link WiilNetworkError} - When network communication fails
    */
-  public async updateStatus(id: string, status: string): Promise<ResourceInstance> {
-    return this.http.patch<{ status: string }, ResourceInstance>(
-      `${this.resource_path}/${id}/status`,
-      { status }
-    );
+  public async updateStatus(id: string, status: ResourceInstanceStatus): Promise<ResourceInstance> {
+    return this.update(id, { id, status });
   }
 
   /**
@@ -212,41 +216,5 @@ export class ResourceInstancesResource {
     const path = `${this.resource_path}${queryParams.toString() ? `?${queryParams.toString()}` : ''}`;
 
     return this.http.get<PaginatedResultType<ResourceInstance>>(path);
-  }
-
-  /**
-   * Creates multiple resource instances in a single batch request.
-   *
-   * @param data - Array of instance data (maximum 100 items)
-   * @returns Promise resolving to paginated result of created instances
-   *
-   * @throws {@link WiilValidationError} - When input validation fails or batch limit exceeded
-   * @throws {@link WiilAPIError} - When the API returns an error
-   * @throws {@link WiilNetworkError} - When network communication fails
-   */
-  public async createBatch(
-    data: CreateResourceInstance[]
-  ): Promise<PaginatedResultType<ResourceInstance>> {
-    if (data.length > BATCH_LIMIT) {
-      throw new WiilValidationError(
-        `Batch size exceeds maximum limit of ${BATCH_LIMIT}`,
-        [{ path: ['data'], message: `Array length ${data.length} exceeds maximum of ${BATCH_LIMIT}` }]
-      );
-    }
-
-    for (let i = 0; i < data.length; i++) {
-      const validation = CreateResourceInstanceSchema.safeParse(data[i]);
-      if (!validation.success) {
-        throw new WiilValidationError(
-          `Validation failed for item at index ${i}`,
-          validation.error.issues
-        );
-      }
-    }
-
-    return this.http.post<CreateResourceInstance[], PaginatedResultType<ResourceInstance>>(
-      `${this.resource_path}/batch`,
-      data
-    );
   }
 }

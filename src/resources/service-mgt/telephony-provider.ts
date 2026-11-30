@@ -8,6 +8,7 @@ import {
   BasePhoneNumberInfo,
   PhoneNumberPricing,
   BusinessPhoneNumberPurchaseRequest,
+  BusinessPhoneNumberPurchaseRequestSchema,
   PhoneNumberPurchase,
   PhonePurchaseStatus,
   PaginatedResultType,
@@ -96,7 +97,7 @@ export class TelephonyProviderResource {
    * Retrieves available phone numbers.
    *
    * @param options - Optional search filters
-   * @returns Promise resolving to array of available phone numbers
+   * @returns Promise resolving to paginated list of available phone numbers
    *
    * @throws {@link WiilAPIError} - When the API returns an error
    * @throws {@link WiilNetworkError} - When network communication fails
@@ -111,8 +112,8 @@ export class TelephonyProviderResource {
    *   areaCode: '206'
    * });
    *
-   * numbers.forEach(number => {
-   *   console.log(`${number.phoneNumber} - ${number.locality}, ${number.region}`);
+   * seattleNumbers.data.forEach(number => {
+   *   console.log(`${number.phoneNumber} - ${number.rateCenter}, ${number.region}`);
    * });
    * ```
    */
@@ -134,7 +135,7 @@ export class TelephonyProviderResource {
   /**
    * Retrieves pricing information for phone numbers.
    *
-   * @returns Promise resolving to array of pricing information
+   * @returns Promise resolving to paginated list of pricing information
    *
    * @throws {@link WiilAPIError} - When the API returns an error
    * @throws {@link WiilNetworkError} - When network communication fails
@@ -142,9 +143,12 @@ export class TelephonyProviderResource {
    * @example
    * ```typescript
    * const pricing = await client.telephonyProvider.getPricing();
-   * pricing.forEach(price => {
+   * pricing.data.forEach(price => {
    *   console.log(`Number Type: ${price.number_type}`);
-   *   console.log(`Price: $${price.price}`);
+   *   console.log(`Price: ${price.price} ${price.currency}`);
+   *   if (price.providerType) {
+   *     console.log(`Provider: ${price.providerType}`);
+   *   }
    * });
    * ```
    */
@@ -187,7 +191,8 @@ export class TelephonyProviderResource {
 
     const initialResult = await this.http.post<BusinessPhoneNumberPurchaseRequest, PhoneNumberPurchase>(
       `${this.resource_path}/purchase`,
-      data
+      data,
+      BusinessPhoneNumberPurchaseRequestSchema
     );
 
     const terminalStates = [
@@ -201,11 +206,13 @@ export class TelephonyProviderResource {
     }
 
     const startTime = Date.now();
+    let lastStatus = initialResult.status;
 
     while (Date.now() - startTime < POLL_TIMEOUT) {
       await this.sleep(POLL_INTERVAL);
 
       const status = await this.getPurchaseStatus(initialResult.id);
+      lastStatus = status.status;
 
       if (terminalStates.includes(status.status as PhonePurchaseStatus)) {
         return status;
@@ -213,7 +220,7 @@ export class TelephonyProviderResource {
     }
 
     throw new Error(
-      `Phone number purchase timed out after ${POLL_TIMEOUT}ms. Last status: ${initialResult.status}`
+      `Phone number purchase timed out after ${POLL_TIMEOUT}ms. Last status: ${lastStatus}`
     );
   }
 

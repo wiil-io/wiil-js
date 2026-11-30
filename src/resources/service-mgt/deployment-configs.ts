@@ -31,18 +31,21 @@ import { HttpClient } from '../../client/HttpClient';
  * const client = new WiilClient({ apiKey: 'your-api-key' });
  *
  * // Create a new deployment configuration
- * const deployment = await client.deployments.create({
- *   name: 'Customer Service Deployment',
- *   agentConfigId: 'agent_123',
- *   instructionConfigId: 'inst_456',
- *   projectId: 'proj_789'
+ * const deployment = await client.deploymentConfigs.create({
+ *   projectId: 'proj_789',
+ *   deploymentChannelId: 'channel_123',
+ *   deploymentName: 'Customer Service Deployment',
+ *   agentConfigurationId: 'agent_123',
+ *   instructionConfigurationId: 'inst_456',
+ *   isActive: true,
+ *   supportDataCatalog: false
  * });
  *
  * // Get deployments by project
- * const projectDeployments = await client.deployments.listByProject('proj_789');
+ * const projectDeployments = await client.deploymentConfigs.listByProject('proj_789');
  *
  * // Get deployments by agent
- * const agentDeployments = await client.deployments.listByAgent('agent_123');
+ * const agentDeployments = await client.deploymentConfigs.listByAgent('agent_123');
  * ```
  */
 export class DeploymentConfigurationsResource {
@@ -81,6 +84,10 @@ export class DeploymentConfigurationsResource {
   /**
    * Creates a chained deployment configuration.
    *
+   * @remarks
+   * A chained deployment processes voice through a provisioning chain
+   * (STT → Agent → TTS) referenced by `provisioningConfigChainId`.
+   *
    * @param data - Chain deployment configuration data
    * @returns Promise resolving to the created deployment configuration
    *
@@ -90,7 +97,7 @@ export class DeploymentConfigurationsResource {
    */
   public async createChain(data: CreateChainDeploymentConfiguration): Promise<DeploymentConfigurationResult> {
     return this.http.post<CreateChainDeploymentConfiguration, DeploymentConfigurationResult>(
-      this.resource_path,
+      `${this.resource_path}/chain`,
       data,
       CreateChainDeploymentConfigurationSchema
     );

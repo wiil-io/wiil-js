@@ -99,19 +99,25 @@ export class FloorPlansResource {
    *
    * @example
    * ```typescript
+   * // Floor plan capacity must equal the sum of its section capacities, and each
+   * // section's capacity must equal the sum of its tables' maxParty values.
    * const definition = await client.floorPlans.createDefinition({
+   *   locationId: 'loc_123',
    *   name: 'Main Dining',
    *   description: 'Primary dining area',
-   *   capacity: 40,
-   *   canvasDimensions: { width: 800, height: 600, unit: 'px' },
+   *   capacity: 10,
+   *   canvasDimensions: { width: 800, height: 600, unit: CanvasUnit.PX },
    *   isActive: true,
    *   sections: [
    *     {
    *       name: 'Section A',
-   *       capacity: 20,
+   *       capacity: 10,
    *       color: '#FF5733',
+   *       isActive: true,
+   *       sortOrder: 0,
    *       tables: [
-   *         { number: 'T1', x: 100, y: 100, width: 80, height: 80, shape: 'round', minParty: 1, maxParty: 4 },
+   *         { number: 'T1', x: 100, y: 100, width: 80, height: 80, shape: TableShape.ROUND, minParty: 1, maxParty: 4, combinableWith: [] },
+   *         { number: 'T2', x: 200, y: 100, width: 120, height: 80, shape: TableShape.RECT, minParty: 2, maxParty: 6, combinableWith: ['T1'] },
    *       ],
    *     },
    *   ],
@@ -219,35 +225,6 @@ export class FloorPlansResource {
     if (params?.pageSize) queryParams.append('pageSize', params.pageSize.toString());
 
     const path = `${this.resource_path}/by-location/${locationId}${queryParams.toString() ? `?${queryParams.toString()}` : ''}`;
-
-    return this.http.get<PaginatedResultType<FloorPlan>>(path);
-  }
-
-  /**
-   * Retrieves active floor plans.
-   *
-   * @param params - Optional pagination parameters
-   * @returns Promise resolving to paginated list of active floor plans
-   *
-   * @throws {@link WiilAPIError} - When the API returns an error
-   * @throws {@link WiilNetworkError} - When network communication fails
-   *
-   * @example
-   * ```typescript
-   * const activeFloorPlans = await client.floorPlans.getActive();
-   * console.log(`Found ${activeFloorPlans.meta.totalCount} active floor plans`);
-   * ```
-   */
-  public async getActive(
-    params?: Partial<PaginationRequest>
-  ): Promise<PaginatedResultType<FloorPlan>> {
-    const queryParams = new URLSearchParams();
-    queryParams.append('isActive', 'true');
-
-    if (params?.page) queryParams.append('page', params.page.toString());
-    if (params?.pageSize) queryParams.append('pageSize', params.pageSize.toString());
-
-    const path = `${this.resource_path}/active?${queryParams.toString()}`;
 
     return this.http.get<PaginatedResultType<FloorPlan>>(path);
   }

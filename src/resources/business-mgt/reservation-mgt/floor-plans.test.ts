@@ -6,7 +6,7 @@ import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import nock from 'nock';
 import { WiilClient } from '../../../client/WiilClient';
 import { FloorPlan, FloorPlanDefinition, PaginatedResultType, CanvasUnit, TableShape } from 'wiil-core-js';
-import { WiilAPIError } from '../../../errors/WiilError';
+import { WiilAPIError, WiilValidationError } from '../../../errors/WiilError';
 
 const BASE_URL = 'https://api.wiil.io/v1';
 const API_KEY = 'test-api-key';
@@ -274,94 +274,6 @@ describe('FloorPlansResource', () => {
     });
   });
 
-  describe('getActive', () => {
-    it('should retrieve active floor plans', async () => {
-      const mockFloorPlans: FloorPlan[] = [
-        {
-          id: 'fp_active_1',
-          locationId: 'loc_123',
-          name: 'Active Floor 1',
-          description: 'Active dining area',
-          capacity: 50,
-          canvasDimensions: { width: 800, height: 600, unit: CanvasUnit.PX },
-          isActive: true,
-          createdAt: Date.now(),
-          updatedAt: Date.now(),
-        },
-        {
-          id: 'fp_active_2',
-          locationId: 'loc_456',
-          name: 'Active Floor 2',
-          description: 'Active bar area',
-          capacity: 30,
-          canvasDimensions: { width: 600, height: 400, unit: CanvasUnit.PX },
-          isActive: true,
-          createdAt: Date.now(),
-          updatedAt: Date.now(),
-        },
-      ];
-
-      const mockResponse: PaginatedResultType<FloorPlan> = {
-        data: mockFloorPlans,
-        meta: {
-          page: 1,
-          pageSize: 20,
-          totalCount: 2,
-          totalPages: 1,
-          hasNextPage: false,
-          hasPreviousPage: false,
-        },
-      };
-
-      nock(BASE_URL)
-        .get('/floor-plans/active')
-        .query({ isActive: 'true' })
-        .matchHeader('X-Wiil-Api-Key', API_KEY)
-        .reply(200, {
-          success: true,
-          data: mockResponse,
-          metadata: { timestamp: Date.now(), version: 'v1' },
-        });
-
-      const result = await client.floorPlans.getActive();
-
-      expect(result.data).toHaveLength(2);
-      expect(result.data.every(fp => fp.isActive === true)).toBe(true);
-    });
-
-    it('should get active floor plans with pagination', async () => {
-      const mockResponse: PaginatedResultType<FloorPlan> = {
-        data: [],
-        meta: {
-          page: 3,
-          pageSize: 15,
-          totalCount: 40,
-          totalPages: 3,
-          hasNextPage: false,
-          hasPreviousPage: true,
-        },
-      };
-
-      nock(BASE_URL)
-        .get('/floor-plans/active')
-        .query({ isActive: 'true', page: '3', pageSize: '15' })
-        .matchHeader('X-Wiil-Api-Key', API_KEY)
-        .reply(200, {
-          success: true,
-          data: mockResponse,
-          metadata: { timestamp: Date.now(), version: 'v1' },
-        });
-
-      const result = await client.floorPlans.getActive({
-        page: 3,
-        pageSize: 15,
-      });
-
-      expect(result.meta.page).toBe(3);
-      expect(result.meta.totalPages).toBe(3);
-    });
-  });
-
   describe('update', () => {
     it('should update a floor plan', async () => {
       const updateData = {
@@ -388,7 +300,7 @@ describe('FloorPlansResource', () => {
       };
 
       nock(BASE_URL)
-        .patch('/floor-plans', updateData)
+        .patch('/floor-plans/fp_123', updateData)
         .matchHeader('X-Wiil-Api-Key', API_KEY)
         .reply(200, {
           success: true,
@@ -426,7 +338,7 @@ describe('FloorPlansResource', () => {
       };
 
       nock(BASE_URL)
-        .patch('/floor-plans', updateData)
+        .patch('/floor-plans/fp_123', updateData)
         .matchHeader('X-Wiil-Api-Key', API_KEY)
         .reply(200, {
           success: true,
@@ -466,7 +378,7 @@ describe('FloorPlansResource', () => {
       };
 
       nock(BASE_URL)
-        .patch('/floor-plans', updateData)
+        .patch('/floor-plans/fp_123', updateData)
         .matchHeader('X-Wiil-Api-Key', API_KEY)
         .reply(200, {
           success: true,
@@ -601,42 +513,57 @@ describe('FloorPlansResource', () => {
   });
 
   describe('createDefinition', () => {
+    const buildDefinitionInput = () => ({
+      locationId: 'loc_123',
+      name: 'Main Dining',
+      description: 'Primary dining area',
+      capacity: 10,
+      canvasDimensions: { width: 800, height: 600, unit: CanvasUnit.PX },
+      isActive: true,
+      sections: [
+        {
+          name: 'Section A',
+          capacity: 10,
+          color: '#FF5733',
+          isActive: true,
+          sortOrder: 1,
+          tables: [
+            {
+              number: 'T1',
+              x: 100,
+              y: 100,
+              width: 80,
+              height: 80,
+              shape: TableShape.ROUND,
+              minParty: 1,
+              maxParty: 4,
+              combinableWith: ['T2'],
+            },
+            {
+              number: 'T2',
+              x: 200,
+              y: 100,
+              width: 120,
+              height: 80,
+              shape: TableShape.RECT,
+              minParty: 2,
+              maxParty: 6,
+              combinableWith: ['T1'],
+            },
+          ],
+        },
+      ],
+    });
+
     it('should atomically create a floor plan with sections and table placements', async () => {
-      const input = {
-        name: 'Main Dining',
-        description: 'Primary dining area',
-        capacity: 20,
-        canvasDimensions: { width: 800, height: 600, unit: CanvasUnit.PX },
-        isActive: true,
-        sections: [
-          {
-            name: 'Section A',
-            capacity: 20,
-            color: '#FF5733',
-            isActive: true,
-            sortOrder: 1,
-            tables: [
-              {
-                number: 'T1',
-                x: 100,
-                y: 100,
-                width: 80,
-                height: 80,
-                shape: TableShape.ROUND,
-                minParty: 1,
-                maxParty: 4,
-                combinableWith: [],
-              },
-            ],
-          },
-        ],
-      };
+      const input = buildDefinitionInput();
 
       const mockResponse: FloorPlanDefinition = {
         id: 'fp_def_123',
+        locationId: 'loc_123',
         name: 'Main Dining',
         description: 'Primary dining area',
-        capacity: 20,
+        capacity: 10,
         canvasDimensions: { width: 800, height: 600, unit: CanvasUnit.PX },
         isActive: true,
         createdAt: Date.now(),
@@ -647,14 +574,14 @@ describe('FloorPlansResource', () => {
             locationId: 'loc_123',
             floorPlanId: 'fp_def_123',
             name: 'Section A',
-            capacity: 20,
+            capacity: 10,
             color: '#FF5733',
             isActive: true,
             sortOrder: 1,
             tables: [
               {
                 id: 'tbl_001',
-                tableResourceId: 'fp_def_123',
+                tableResourceId: 'res_table_001',
                 floorPlanSectionId: 'sec_001',
                 number: 'T1',
                 x: 100,
@@ -664,7 +591,21 @@ describe('FloorPlansResource', () => {
                 shape: TableShape.ROUND,
                 minParty: 1,
                 maxParty: 4,
-                combinableWith: [],
+                combinableWith: ['tbl_002'],
+              },
+              {
+                id: 'tbl_002',
+                tableResourceId: 'res_table_002',
+                floorPlanSectionId: 'sec_001',
+                number: 'T2',
+                x: 200,
+                y: 100,
+                width: 120,
+                height: 80,
+                shape: TableShape.RECT,
+                minParty: 2,
+                maxParty: 6,
+                combinableWith: ['tbl_001'],
               },
             ],
           },
@@ -672,7 +613,7 @@ describe('FloorPlansResource', () => {
       };
 
       nock(BASE_URL)
-        .post('/floor-plans-definition', input)
+        .post('/floor-plans-definitions', input)
         .matchHeader('X-Wiil-Api-Key', API_KEY)
         .reply(200, {
           success: true,
@@ -686,14 +627,27 @@ describe('FloorPlansResource', () => {
       expect(result.name).toBe('Main Dining');
       expect(result.sections).toHaveLength(1);
       expect(result.sections[0].name).toBe('Section A');
-      expect(result.sections[0].tables).toHaveLength(1);
+      expect(result.sections[0].tables).toHaveLength(2);
       expect(result.sections[0].tables[0].number).toBe('T1');
-      expect(result.sections[0].tables[0].tableResourceId).toBe('fp_def_123');
+      expect(result.sections[0].tables[0].tableResourceId).toBe('res_table_001');
     });
 
-    it('should throw API error on invalid definition payload', async () => {
+    it('should reject a definition whose section capacity does not match its tables', async () => {
+      const input = buildDefinitionInput();
+      input.sections[0].tables[1].maxParty = 4;
+
+      await expect(client.floorPlans.createDefinition(input)).rejects.toThrow(WiilValidationError);
+    });
+
+    it('should reject a definition without sections', async () => {
+      await expect(
+        client.floorPlans.createDefinition({ ...buildDefinitionInput(), sections: [] })
+      ).rejects.toThrow(WiilValidationError);
+    });
+
+    it('should throw API error when the API rejects the definition', async () => {
       nock(BASE_URL)
-        .post('/floor-plans-definition')
+        .post('/floor-plans-definitions')
         .reply(400, {
           success: false,
           error: { code: 'VALIDATION_ERROR', message: 'Invalid floor plan definition' },
@@ -701,15 +655,67 @@ describe('FloorPlansResource', () => {
         });
 
       await expect(
-        client.floorPlans.createDefinition({
-          name: 'Bad',
-          description: 'Missing required fields',
-          capacity: 0,
-          isActive: false,
-          canvasDimensions: { width: 0, height: 0, unit: CanvasUnit.PX },
-          sections: [],
-        })
+        client.floorPlans.createDefinition(buildDefinitionInput())
       ).rejects.toThrow(WiilAPIError);
+    });
+  });
+
+  describe('getDefinition', () => {
+    it('should retrieve a floor plan definition by ID', async () => {
+      const mockResponse: FloorPlanDefinition = {
+        id: 'fp_def_123',
+        locationId: 'loc_123',
+        name: 'Main Dining',
+        description: 'Primary dining area',
+        capacity: 10,
+        canvasDimensions: { width: 800, height: 600, unit: CanvasUnit.PX },
+        isActive: true,
+        sections: [],
+      };
+
+      nock(BASE_URL)
+        .get('/floor-plans-definitions/fp_def_123')
+        .matchHeader('X-Wiil-Api-Key', API_KEY)
+        .reply(200, {
+          success: true,
+          data: mockResponse,
+          metadata: { timestamp: Date.now(), version: 'v1' },
+        });
+
+      const result = await client.floorPlans.getDefinition('fp_def_123');
+
+      expect(result.id).toBe('fp_def_123');
+      expect(result.sections).toEqual([]);
+    });
+  });
+
+  describe('listDefinitions', () => {
+    it('should list floor plan definitions with pagination', async () => {
+      const mockResponse: PaginatedResultType<FloorPlanDefinition> = {
+        data: [],
+        meta: {
+          page: 2,
+          pageSize: 5,
+          totalCount: 5,
+          totalPages: 2,
+          hasNextPage: false,
+          hasPreviousPage: true,
+        },
+      };
+
+      nock(BASE_URL)
+        .get('/floor-plans-definitions')
+        .query({ page: '2', pageSize: '5' })
+        .matchHeader('X-Wiil-Api-Key', API_KEY)
+        .reply(200, {
+          success: true,
+          data: mockResponse,
+          metadata: { timestamp: Date.now(), version: 'v1' },
+        });
+
+      const result = await client.floorPlans.listDefinitions({ page: 2, pageSize: 5 });
+
+      expect(result.meta.page).toBe(2);
     });
   });
 });

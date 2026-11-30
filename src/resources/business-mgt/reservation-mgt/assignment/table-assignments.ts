@@ -5,7 +5,6 @@
 
 import {
   TableAssignment,
-  TableAssignmentStatus,
   PaginatedResultType,
   PaginationRequest,
 } from 'wiil-core-js';
@@ -120,46 +119,17 @@ export class TableAssignmentsResource {
     if (params?.page) queryParams.append('page', params.page.toString());
     if (params?.pageSize) queryParams.append('pageSize', params.pageSize.toString());
 
-    const path = `${this.resource_path}/by-table-instance/${tableInstanceId}${queryParams.toString() ? `?${queryParams.toString()}` : ''}`;
+    const path = `${this.resource_path}/by-table/${tableInstanceId}${queryParams.toString() ? `?${queryParams.toString()}` : ''}`;
 
     return this.http.get<PaginatedResultType<TableAssignment>>(path);
   }
 
   /**
-   * Retrieves table assignments by status.
+   * Retrieves table assignments active within a time range.
    *
-   * @param status - Assignment status
-   * @param params - Optional pagination parameters
-   * @returns Promise resolving to paginated list of table assignments
-   *
-   * @throws {@link WiilAPIError} - When the API returns an error
-   * @throws {@link WiilNetworkError} - When network communication fails
-   *
-   * @example
-   * ```typescript
-   * const activeAssignments = await client.tableAssignments.getByStatus('assigned');
-   * console.log(`Found ${activeAssignments.meta.totalCount} active assignments`);
-   * ```
-   */
-  public async getByStatus(
-    status: TableAssignmentStatus,
-    params?: Partial<PaginationRequest>
-  ): Promise<PaginatedResultType<TableAssignment>> {
-    const queryParams = new URLSearchParams();
-    queryParams.append('status', status);
-
-    if (params?.page) queryParams.append('page', params.page.toString());
-    if (params?.pageSize) queryParams.append('pageSize', params.pageSize.toString());
-
-    const path = `${this.resource_path}/by-status?${queryParams.toString()}`;
-
-    return this.http.get<PaginatedResultType<TableAssignment>>(path);
-  }
-
-  /**
-   * Retrieves active table assignments.
-   *
-   * @param params - Optional pagination parameters
+   * @param dayStart - Start-of-day timestamp of the range (epoch ms)
+   * @param dayEnd - End-of-day timestamp of the range (epoch ms)
+   * @param locationId - Optional business location filter
    * @returns Promise resolving to paginated list of active table assignments
    *
    * @throws {@link WiilAPIError} - When the API returns an error
@@ -167,21 +137,24 @@ export class TableAssignmentsResource {
    *
    * @example
    * ```typescript
-   * const activeAssignments = await client.tableAssignments.getActive();
+   * const start = Date.now();
+   * const activeAssignments = await client.tableAssignments.getActive(start, start + 24 * 60 * 60 * 1000);
    * console.log(`Found ${activeAssignments.meta.totalCount} active assignments`);
    * ```
    */
   public async getActive(
-    params?: Partial<PaginationRequest>
+    dayStart: number,
+    dayEnd: number,
+    locationId?: string
   ): Promise<PaginatedResultType<TableAssignment>> {
     const queryParams = new URLSearchParams();
+    queryParams.append('dayStart', dayStart.toString());
+    queryParams.append('dayEnd', dayEnd.toString());
+    if (locationId) queryParams.append('locationId', locationId);
 
-    if (params?.page) queryParams.append('page', params.page.toString());
-    if (params?.pageSize) queryParams.append('pageSize', params.pageSize.toString());
-
-    const path = `${this.resource_path}/active${queryParams.toString() ? `?${queryParams.toString()}` : ''}`;
-
-    return this.http.get<PaginatedResultType<TableAssignment>>(path);
+    return this.http.get<PaginatedResultType<TableAssignment>>(
+      `${this.resource_path}/active?${queryParams.toString()}`
+    );
   }
 
   /**

@@ -7,6 +7,8 @@ import {
   KnowledgeSource,
   CreateTextKnowledgeSource,
   CreateTextKnowledgeSourceSchema,
+  CreateBusinessWebsiteKnowledgeSource,
+  CreateBusinessWebsiteKnowledgeSourceSchema,
   PaginatedResultType,
   PaginationRequest,
 } from 'wiil-core-js';
@@ -16,10 +18,10 @@ import { HttpClient } from '../../client/HttpClient';
  * Resource class for managing knowledge sources in the WIIL Platform.
  *
  * @remarks
- * Provides methods for retrieving and listing knowledge sources.
+ * Provides methods for retrieving, listing, and creating text knowledge sources.
  * Knowledge sources represent repositories of information that AI agents
- * can access for context and factual grounding. This is a read-only resource.
- * All methods require proper authentication via API key.
+ * can access for context and factual grounding. All methods require proper
+ * authentication via API key.
  *
  * @example
  * ```typescript
@@ -64,7 +66,7 @@ export class KnowledgeSourcesResource {
    * const source = await client.knowledgeSources.get('ks_123');
    * console.log('Source:', source.id);
    * console.log('Name:', source.name);
-   * console.log('Type:', source.type);
+   * console.log('Type:', source.sourceType);
    * ```
    */
   public async get(id: string): Promise<KnowledgeSource> {
@@ -94,7 +96,7 @@ export class KnowledgeSourcesResource {
    * console.log(`Found ${page2.meta.totalCount} knowledge sources`);
    * console.log(`Page ${page2.meta.page} of ${page2.meta.totalPages}`);
    * page2.data.forEach(source => {
-   *   console.log(`- ${source.name} (${source.type})`);
+   *   console.log(`- ${source.name} (${source.sourceType})`);
    * });
    * ```
    */
@@ -115,7 +117,9 @@ export class KnowledgeSourcesResource {
    * Creates a knowledge source from raw text content.
    *
    * Text knowledge sources are ingested and stored as CORPUS-type knowledge sources.
-   * The content must be at least 1000 characters.
+   * The content must be at least 1000 characters. `merge_strategy` controls how the
+   * content is combined with an existing knowledge source: `'merge'` (the default)
+   * combines it with the existing content, `'overwrite'` replaces it.
    *
    * @param data - Text knowledge source creation data
    * @returns Promise resolving to the created knowledge source
@@ -129,7 +133,8 @@ export class KnowledgeSourcesResource {
    * const source = await client.knowledgeSources.createText({
    *   name: 'Product FAQ',
    *   content: 'Your text content here (minimum 1000 characters)...',
-   *   metadata: { category: 'support', version: '1.0' }
+   *   metadata: { category: 'support', version: '1.0' },
+   *   merge_strategy: 'merge'
    * });
    * console.log('Created:', source.id);
    * console.log('Processing status:', source.processingStatus);
@@ -140,6 +145,16 @@ export class KnowledgeSourcesResource {
       `${this.resource_path}/text`,
       data,
       CreateTextKnowledgeSourceSchema
+    );
+  }
+
+  public async createBusinessWebsite(
+    data: CreateBusinessWebsiteKnowledgeSource
+  ): Promise<KnowledgeSource> {
+    return this.http.post<CreateBusinessWebsiteKnowledgeSource, KnowledgeSource>(
+      `${this.resource_path}/business-website`,
+      data,
+      CreateBusinessWebsiteKnowledgeSourceSchema
     );
   }
 }

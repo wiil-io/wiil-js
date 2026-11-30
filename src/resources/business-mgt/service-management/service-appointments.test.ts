@@ -5,11 +5,98 @@
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import nock from 'nock';
 import { WiilClient } from '../../../client/WiilClient';
-import { ServiceAppointment, PaginatedResultType, AppointmentStatus, CalendarProvider } from 'wiil-core-js';
-import { WiilAPIError } from '../../../errors/WiilError';
+import {
+  ServiceAppointment,
+  CreateServiceAppointment,
+  UpdateServiceAppointment,
+  ServiceSlotQueryResponse,
+  PaginatedResultType,
+  AppointmentStatus,
+  CalendarProvider,
+  PaymentStatus,
+} from 'wiil-core-js';
+import { WiilAPIError, WiilValidationError } from '../../../errors/WiilError';
 
 const BASE_URL = 'https://api.wiil.io/v1';
 const API_KEY = 'test-api-key';
+const TIMESTAMP = 1735689600;
+const START_TIME = 1735725600;
+const HOUR = 60 * 60;
+
+/**
+ * Builds a service appointment create payload with the schema defaults made explicit.
+ * Timestamps are Unix seconds.
+ */
+function buildCreateInput(overrides: Partial<CreateServiceAppointment> = {}): CreateServiceAppointment {
+  return {
+    paymentLinkRequested: false,
+    businessServiceId: 'service_123',
+    customerId: 'cust_456',
+    startTime: START_TIME,
+    endTime: START_TIME + HOUR,
+    duration: 60,
+    totalPrice: 79.99,
+    depositPaid: 0,
+    status: AppointmentStatus.PENDING,
+    ...overrides,
+  };
+}
+
+/**
+ * Builds a service appointment shaped like the API response.
+ */
+function buildAppointment(overrides: Partial<ServiceAppointment> = {}): ServiceAppointment {
+  return {
+    id: 'appointment_123',
+    ...buildCreateInput(),
+    paymentStatus: PaymentStatus.PENDING,
+    createdAt: TIMESTAMP,
+    updatedAt: TIMESTAMP,
+    ...overrides,
+  };
+}
+
+function buildPage(
+  data: ServiceAppointment[],
+  meta: Partial<PaginatedResultType<ServiceAppointment>['meta']> = {}
+): PaginatedResultType<ServiceAppointment> {
+  return {
+    data,
+    meta: {
+      page: 1,
+      pageSize: 20,
+      totalCount: data.length,
+      totalPages: 1,
+      hasNextPage: false,
+      hasPreviousPage: false,
+      ...meta,
+    },
+  };
+}
+
+function buildSlotResponse(overrides: Partial<ServiceSlotQueryResponse> = {}): ServiceSlotQueryResponse {
+  return {
+    localDate: '2025-01-01',
+    timezone: 'America/New_York',
+    generatedAt: 1735700000,
+    availabilityId: 'avail_123',
+    slots: [
+      {
+        providerId: 'person_123',
+        serviceProviderId: 'sp_123',
+        locationId: 'loc_123',
+        startTimeOfDay: '9:00 AM',
+        startMinuteOfDay: 540,
+        endMinuteOfDay: 585,
+        startTimeUtcSec: 1735740000,
+        endTimeUtcSec: 1735742700,
+        durationMinutes: 45,
+        priceQuote: 45.0,
+      },
+    ],
+    ...overrides,
+  };
+}
 
 describe('ServiceAppointmentsResource', () => {
   let client: WiilClient;
@@ -27,30 +114,9 @@ describe('ServiceAppointmentsResource', () => {
 
   describe('create', () => {
     it('should create a service appointment with basic details', async () => {
-      const input = {
-        businessServiceId: 'service_123',
-        customerId: 'cust_456',
-        startTime: Date.now(),
-        endTime: Date.now() + 60 * 60 * 1000,
-        duration: 60,
-        totalPrice: 79.99,
-        depositPaid: 0,
-        status: AppointmentStatus.PENDING,
-      };
+      const input = buildCreateInput();
 
-      const mockResponse: ServiceAppointment = {
-        id: 'appointment_123',
-        businessServiceId: 'service_123',
-        customerId: 'cust_456',
-        startTime: Date.now(),
-        endTime: Date.now() + 60 * 60 * 1000,
-        duration: 60,
-        totalPrice: 79.99,
-        depositPaid: 0,
-        status: AppointmentStatus.PENDING,
-        createdAt: Date.now(),
-        updatedAt: Date.now(),
-      };
+      const mockResponse = buildAppointment();
 
       nock(BASE_URL)
         .post('/service-appointments', input)
@@ -68,35 +134,28 @@ describe('ServiceAppointmentsResource', () => {
       expect(result.customerId).toBe('cust_456');
       expect(result.duration).toBe(60);
       expect(result.totalPrice).toBe(79.99);
+      expect(result.paymentStatus).toBe(PaymentStatus.PENDING);
     });
 
     it('should create an appointment with deposit and assigned service person', async () => {
-      const input = {
+      const input = buildCreateInput({
         businessServiceId: 'service_456',
         customerId: 'cust_789',
-        startTime: Date.now(),
-        endTime: Date.now() + 45 * 60 * 1000,
+        endTime: START_TIME + 45 * 60,
         duration: 45,
         totalPrice: 120.00,
         depositPaid: 40.00,
         status: AppointmentStatus.CONFIRMED,
+        providerId: 'person_123',
+        serviceProviderId: 'sp_123',
         assignedUserAccountId: 'user_123',
-      };
+      });
 
-      const mockResponse: ServiceAppointment = {
+      const mockResponse = buildAppointment({
         id: 'appointment_456',
-        businessServiceId: 'service_456',
-        customerId: 'cust_789',
-        startTime: Date.now(),
-        endTime: Date.now() + 45 * 60 * 1000,
-        duration: 45,
-        totalPrice: 120.00,
-        depositPaid: 40.00,
-        status: AppointmentStatus.CONFIRMED,
-        assignedUserAccountId: 'user_123',
-        createdAt: Date.now(),
-        updatedAt: Date.now(),
-      };
+        ...input,
+        paymentStatus: PaymentStatus.PARTIAL,
+      });
 
       nock(BASE_URL)
         .post('/service-appointments', input)
@@ -111,41 +170,24 @@ describe('ServiceAppointmentsResource', () => {
 
       expect(result.id).toBe('appointment_456');
       expect(result.depositPaid).toBe(40.00);
+      expect(result.providerId).toBe('person_123');
       expect(result.assignedUserAccountId).toBe('user_123');
       expect(result.status).toBe(AppointmentStatus.CONFIRMED);
     });
 
     it('should create an appointment with calendar integration', async () => {
-      const input = {
+      const input = buildCreateInput({
         businessServiceId: 'service_789',
         customerId: 'cust_999',
-        startTime: Date.now(),
-        endTime: Date.now() + 30 * 60 * 1000,
+        endTime: START_TIME + 30 * 60,
         duration: 30,
         totalPrice: 50.00,
-        depositPaid: 0,
-        status: AppointmentStatus.PENDING,
         calendarId: 'google-cal-123',
         calendarEventId: 'event_456',
         calendarProvider: CalendarProvider.GOOGLE,
-      };
+      });
 
-      const mockResponse: ServiceAppointment = {
-        id: 'appointment_789',
-        businessServiceId: 'service_789',
-        customerId: 'cust_999',
-        startTime: Date.now(),
-        endTime: Date.now() + 30 * 60 * 1000,
-        duration: 30,
-        totalPrice: 50.00,
-        depositPaid: 0,
-        status: AppointmentStatus.PENDING,
-        calendarId: 'google-cal-123',
-        calendarEventId: 'event_456',
-        calendarProvider: CalendarProvider.GOOGLE,
-        createdAt: Date.now(),
-        updatedAt: Date.now(),
-      };
+      const mockResponse = buildAppointment({ id: 'appointment_789', ...input });
 
       nock(BASE_URL)
         .post('/service-appointments', input)
@@ -163,29 +205,46 @@ describe('ServiceAppointmentsResource', () => {
       expect(result.calendarProvider).toBe(CalendarProvider.GOOGLE);
     });
 
+    it('should create an appointment that requests a payment link', async () => {
+      const input = buildCreateInput({
+        paymentLinkRequested: true,
+        customerEmail: 'jane@example.com',
+      });
+
+      const mockResponse = buildAppointment({ ...input });
+
+      nock(BASE_URL)
+        .post('/service-appointments', input)
+        .matchHeader('X-Wiil-Api-Key', API_KEY)
+        .reply(200, {
+          success: true,
+          data: mockResponse,
+          metadata: { timestamp: Date.now(), version: 'v1' },
+        });
+
+      const result = await client.serviceAppointments.create(input);
+
+      expect(result.paymentLinkRequested).toBe(true);
+      expect(result.customerEmail).toBe('jane@example.com');
+    });
+
     it('should create a complimentary appointment', async () => {
-      const input = {
+      const input: CreateServiceAppointment = {
+        paymentLinkRequested: false,
         businessServiceId: 'service_free',
         customerId: 'cust_111',
-        startTime: Date.now(),
+        startTime: START_TIME,
         duration: 15,
         totalPrice: 0,
         depositPaid: 0,
         status: AppointmentStatus.PENDING,
       };
 
-      const mockResponse: ServiceAppointment = {
+      const mockResponse = buildAppointment({
         id: 'appointment_free',
-        businessServiceId: 'service_free',
-        customerId: 'cust_111',
-        startTime: Date.now(),
-        duration: 15,
-        totalPrice: 0,
-        depositPaid: 0,
-        status: AppointmentStatus.PENDING,
-        createdAt: Date.now(),
-        updatedAt: Date.now(),
-      };
+        ...input,
+        paymentStatus: PaymentStatus.NOT_REQUIRED,
+      });
 
       nock(BASE_URL)
         .post('/service-appointments', input)
@@ -200,24 +259,24 @@ describe('ServiceAppointmentsResource', () => {
 
       expect(result.totalPrice).toBe(0);
       expect(result.depositPaid).toBe(0);
+      expect(result.paymentStatus).toBe(PaymentStatus.NOT_REQUIRED);
+    });
+
+    it('should throw validation error for an invalid customer email', async () => {
+      const input = buildCreateInput({ customerEmail: 'not-an-email' });
+
+      await expect(
+        client.serviceAppointments.create(input)
+      ).rejects.toThrow(WiilValidationError);
     });
   });
 
   describe('get', () => {
     it('should retrieve a service appointment by ID', async () => {
-      const mockResponse: ServiceAppointment = {
-        id: 'appointment_123',
-        businessServiceId: 'service_123',
-        customerId: 'cust_456',
-        startTime: Date.now(),
-        endTime: Date.now() + 60 * 60 * 1000,
-        duration: 60,
-        totalPrice: 79.99,
-        depositPaid: 0,
+      const mockResponse = buildAppointment({
         status: AppointmentStatus.CONFIRMED,
-        createdAt: Date.now(),
-        updatedAt: Date.now(),
-      };
+        paymentStatus: PaymentStatus.PAID,
+      });
 
       nock(BASE_URL)
         .get('/service-appointments/appointment_123')
@@ -232,6 +291,7 @@ describe('ServiceAppointmentsResource', () => {
 
       expect(result.id).toBe('appointment_123');
       expect(result.status).toBe(AppointmentStatus.CONFIRMED);
+      expect(result.paymentStatus).toBe(PaymentStatus.PAID);
     });
 
     it('should throw API error when appointment not found', async () => {
@@ -251,44 +311,21 @@ describe('ServiceAppointmentsResource', () => {
 
   describe('getByCustomer', () => {
     it('should retrieve appointments by customer ID', async () => {
-      const mockAppointments: ServiceAppointment[] = [
-        {
+      const mockResponse = buildPage([
+        buildAppointment({
           id: 'appointment_1',
           businessServiceId: 'service_1',
           customerId: 'cust_123',
-          startTime: Date.now(),
-          duration: 60,
-          totalPrice: 79.99,
-          depositPaid: 0,
           status: AppointmentStatus.COMPLETED,
-          createdAt: Date.now(),
-          updatedAt: Date.now(),
-        },
-        {
+        }),
+        buildAppointment({
           id: 'appointment_2',
           businessServiceId: 'service_2',
           customerId: 'cust_123',
-          startTime: Date.now() + 7 * 24 * 60 * 60 * 1000,
-          duration: 45,
-          totalPrice: 120.00,
-          depositPaid: 40.00,
+          startTime: START_TIME + 7 * 24 * HOUR,
           status: AppointmentStatus.CONFIRMED,
-          createdAt: Date.now(),
-          updatedAt: Date.now(),
-        },
-      ];
-
-      const mockResponse: PaginatedResultType<ServiceAppointment> = {
-        data: mockAppointments,
-        meta: {
-          page: 1,
-          pageSize: 20,
-          totalCount: 2,
-          totalPages: 1,
-          hasNextPage: false,
-          hasPreviousPage: false,
-        },
-      };
+        }),
+      ]);
 
       nock(BASE_URL)
         .get('/service-appointments/by-customer/cust_123')
@@ -308,17 +345,14 @@ describe('ServiceAppointmentsResource', () => {
     });
 
     it('should get customer appointments with pagination', async () => {
-      const mockResponse: PaginatedResultType<ServiceAppointment> = {
-        data: [],
-        meta: {
-          page: 2,
-          pageSize: 10,
-          totalCount: 30,
-          totalPages: 3,
-          hasNextPage: true,
-          hasPreviousPage: true,
-        },
-      };
+      const mockResponse = buildPage([], {
+        page: 2,
+        pageSize: 10,
+        totalCount: 30,
+        totalPages: 3,
+        hasNextPage: true,
+        hasPreviousPage: true,
+      });
 
       nock(BASE_URL)
         .get('/service-appointments/by-customer/cust_456')
@@ -342,44 +376,10 @@ describe('ServiceAppointmentsResource', () => {
 
   describe('getByService', () => {
     it('should retrieve appointments by service ID', async () => {
-      const mockAppointments: ServiceAppointment[] = [
-        {
-          id: 'appointment_1',
-          businessServiceId: 'service_123',
-          customerId: 'cust_1',
-          startTime: Date.now(),
-          duration: 60,
-          totalPrice: 79.99,
-          depositPaid: 0,
-          status: AppointmentStatus.CONFIRMED,
-          createdAt: Date.now(),
-          updatedAt: Date.now(),
-        },
-        {
-          id: 'appointment_2',
-          businessServiceId: 'service_123',
-          customerId: 'cust_2',
-          startTime: Date.now() + 2 * 60 * 60 * 1000,
-          duration: 60,
-          totalPrice: 79.99,
-          depositPaid: 0,
-          status: AppointmentStatus.PENDING,
-          createdAt: Date.now(),
-          updatedAt: Date.now(),
-        },
-      ];
-
-      const mockResponse: PaginatedResultType<ServiceAppointment> = {
-        data: mockAppointments,
-        meta: {
-          page: 1,
-          pageSize: 20,
-          totalCount: 2,
-          totalPages: 1,
-          hasNextPage: false,
-          hasPreviousPage: false,
-        },
-      };
+      const mockResponse = buildPage([
+        buildAppointment({ id: 'appointment_1', customerId: 'cust_1', status: AppointmentStatus.CONFIRMED }),
+        buildAppointment({ id: 'appointment_2', customerId: 'cust_2', startTime: START_TIME + 2 * HOUR }),
+      ]);
 
       nock(BASE_URL)
         .get('/service-appointments/by-service/service_123')
@@ -397,17 +397,14 @@ describe('ServiceAppointmentsResource', () => {
     });
 
     it('should get service appointments with pagination', async () => {
-      const mockResponse: PaginatedResultType<ServiceAppointment> = {
-        data: [],
-        meta: {
-          page: 1,
-          pageSize: 15,
-          totalCount: 50,
-          totalPages: 4,
-          hasNextPage: true,
-          hasPreviousPage: false,
-        },
-      };
+      const mockResponse = buildPage([], {
+        page: 1,
+        pageSize: 15,
+        totalCount: 50,
+        totalPages: 4,
+        hasNextPage: true,
+        hasPreviousPage: false,
+      });
 
       nock(BASE_URL)
         .get('/service-appointments/by-service/service_456')
@@ -428,20 +425,97 @@ describe('ServiceAppointmentsResource', () => {
     });
   });
 
+  describe('getAvailableSlots', () => {
+    it('should query available slots with provider, location and max results', async () => {
+      nock(BASE_URL)
+        .get('/service-appointments/available-slots')
+        .query({
+          serviceId: 'svc_123',
+          localDate: '2025-01-01',
+          providerId: 'person_123',
+          locationId: 'loc_123',
+          maxResults: '5',
+        })
+        .matchHeader('X-Wiil-Api-Key', API_KEY)
+        .reply(200, {
+          success: true,
+          data: buildSlotResponse(),
+          metadata: { timestamp: Date.now(), version: 'v1' },
+        });
+
+      const result = await client.serviceAppointments.getAvailableSlots({
+        serviceId: 'svc_123',
+        localDate: '2025-01-01',
+        providerId: 'person_123',
+        locationId: 'loc_123',
+        maxResults: 5,
+      });
+
+      expect(result.availabilityId).toBe('avail_123');
+      expect(result.slots).toHaveLength(1);
+      expect(result.slots[0].providerId).toBe('person_123');
+      expect(result.slots[0].startTimeOfDay).toBe('9:00 AM');
+      expect(result.slots[0].startTimeUtcSec).toBe(1735740000);
+      expect(result.slots[0].durationMinutes).toBe(45);
+    });
+
+    it('should omit an unset provider and send only the parameters the API accepts', async () => {
+      nock(BASE_URL)
+        .get('/service-appointments/available-slots')
+        .query({
+          serviceId: 'svc_123',
+          localDate: '2025-01-01',
+          maxResults: '10',
+        })
+        .matchHeader('X-Wiil-Api-Key', API_KEY)
+        .reply(200, {
+          success: true,
+          data: buildSlotResponse({ slots: [] }),
+          metadata: { timestamp: Date.now(), version: 'v1' },
+        });
+
+      const result = await client.serviceAppointments.getAvailableSlots({
+        serviceId: 'svc_123',
+        localDate: '2025-01-01',
+        providerId: null,
+        serviceProviderId: 'sp_123',
+        timezone: 'America/New_York',
+        maxResults: 10,
+      });
+
+      expect(result.slots).toEqual([]);
+    });
+  });
+
+  describe('update', () => {
+    it('should update a service appointment', async () => {
+      const input: UpdateServiceAppointment = {
+        id: 'appointment_123',
+        duration: 45,
+        customerName: 'Jane Smith',
+      };
+
+      const mockResponse = buildAppointment({ duration: 45, customerName: 'Jane Smith' });
+
+      nock(BASE_URL)
+        .patch('/service-appointments', input)
+        .matchHeader('X-Wiil-Api-Key', API_KEY)
+        .reply(200, {
+          success: true,
+          data: mockResponse,
+          metadata: { timestamp: Date.now(), version: 'v1' },
+        });
+
+      const result = await client.serviceAppointments.update(input);
+
+      expect(result.duration).toBe(45);
+      expect(result.customerName).toBe('Jane Smith');
+    });
+  });
+
   describe('updateStatus', () => {
     it('should update appointment status to CONFIRMED', async () => {
-      const mockResponse: ServiceAppointment = {
-        id: 'appointment_123',
-        businessServiceId: 'service_123',
-        customerId: 'cust_456',
-        startTime: Date.now(),
-        duration: 60,
-        totalPrice: 79.99,
-        depositPaid: 0,
-        status: AppointmentStatus.CONFIRMED,
-        createdAt: Date.now(),
-        updatedAt: Date.now(),
-      };
+      const mockResponse = buildAppointment({ status: AppointmentStatus.CONFIRMED });
 
       nock(BASE_URL)
         .patch('/service-appointments/appointment_123/status', { status: AppointmentStatus.CONFIRMED })
@@ -458,18 +532,7 @@ describe('ServiceAppointmentsResource', () => {
     });
 
     it('should update appointment status to NO_SHOW', async () => {
-      const mockResponse: ServiceAppointment = {
-        id: 'appointment_456',
-        businessServiceId: 'service_456',
-        customerId: 'cust_789',
-        startTime: Date.now(),
-        duration: 45,
-        totalPrice: 120.00,
-        depositPaid: 40.00,
-        status: AppointmentStatus.NO_SHOW,
-        createdAt: Date.now(),
-        updatedAt: Date.now(),
-      };
+      const mockResponse = buildAppointment({ id: 'appointment_456', status: AppointmentStatus.NO_SHOW });
 
       nock(BASE_URL)
         .patch('/service-appointments/appointment_456/status', { status: AppointmentStatus.NO_SHOW })
@@ -486,18 +549,7 @@ describe('ServiceAppointmentsResource', () => {
     });
 
     it('should update appointment status to COMPLETED', async () => {
-      const mockResponse: ServiceAppointment = {
-        id: 'appointment_789',
-        businessServiceId: 'service_789',
-        customerId: 'cust_999',
-        startTime: Date.now(),
-        duration: 30,
-        totalPrice: 50.00,
-        depositPaid: 0,
-        status: AppointmentStatus.COMPLETED,
-        createdAt: Date.now(),
-        updatedAt: Date.now(),
-      };
+      const mockResponse = buildAppointment({ id: 'appointment_789', status: AppointmentStatus.COMPLETED });
 
       nock(BASE_URL)
         .patch('/service-appointments/appointment_789/status', { status: AppointmentStatus.COMPLETED })
@@ -516,19 +568,10 @@ describe('ServiceAppointmentsResource', () => {
 
   describe('cancel', () => {
     it('should cancel an appointment with reason', async () => {
-      const mockResponse: ServiceAppointment = {
-        id: 'appointment_123',
-        businessServiceId: 'service_123',
-        customerId: 'cust_456',
-        startTime: Date.now(),
-        duration: 60,
-        totalPrice: 79.99,
-        depositPaid: 0,
+      const mockResponse = buildAppointment({
         status: AppointmentStatus.CANCELLED,
         cancelReason: 'Customer requested cancellation',
-        createdAt: Date.now(),
-        updatedAt: Date.now(),
-      };
+      });
 
       nock(BASE_URL)
         .post('/service-appointments/appointment_123/cancel', { cancelReason: 'Customer requested cancellation' })
@@ -544,54 +587,18 @@ describe('ServiceAppointmentsResource', () => {
       expect(result.status).toBe(AppointmentStatus.CANCELLED);
       expect(result.cancelReason).toBe('Customer requested cancellation');
     });
-
-    it('should cancel an appointment without reason', async () => {
-      const mockResponse: ServiceAppointment = {
-        id: 'appointment_456',
-        businessServiceId: 'service_456',
-        customerId: 'cust_789',
-        startTime: Date.now(),
-        duration: 45,
-        totalPrice: 120.00,
-        depositPaid: 40.00,
-        status: AppointmentStatus.CANCELLED,
-        createdAt: Date.now(),
-        updatedAt: Date.now(),
-      };
-
-      nock(BASE_URL)
-        .post('/service-appointments/appointment_456/cancel', {})
-        .matchHeader('X-Wiil-Api-Key', API_KEY)
-        .reply(200, {
-          success: true,
-          data: mockResponse,
-          metadata: { timestamp: Date.now(), version: 'v1' },
-        });
-
-      const result = await client.serviceAppointments.cancel('appointment_456', {});
-
-      expect(result.status).toBe(AppointmentStatus.CANCELLED);
-    });
   });
 
   describe('reschedule', () => {
-    it('should reschedule an appointment with new time', async () => {
-      const newStartTime = Date.now() + 24 * 60 * 60 * 1000;
-      const newEndTime = newStartTime + 60 * 60 * 1000;
+    it('should reschedule an appointment with new start and end times', async () => {
+      const newStartTime = START_TIME + 24 * HOUR;
+      const newEndTime = newStartTime + HOUR;
 
-      const mockResponse: ServiceAppointment = {
-        id: 'appointment_123',
-        businessServiceId: 'service_123',
-        customerId: 'cust_456',
+      const mockResponse = buildAppointment({
         startTime: newStartTime,
         endTime: newEndTime,
-        duration: 60,
-        totalPrice: 79.99,
-        depositPaid: 0,
         status: AppointmentStatus.CONFIRMED,
-        createdAt: Date.now(),
-        updatedAt: Date.now(),
-      };
+      });
 
       nock(BASE_URL)
         .post('/service-appointments/appointment_123/reschedule', {
@@ -614,30 +621,16 @@ describe('ServiceAppointmentsResource', () => {
       expect(result.endTime).toBe(newEndTime);
     });
 
-    it('should reschedule with different service', async () => {
-      const newStartTime = Date.now() + 24 * 60 * 60 * 1000;
-      const newEndTime = newStartTime + 45 * 60 * 1000;
+    it('should reschedule an appointment with only a new start time', async () => {
+      const newStartTime = START_TIME + 48 * HOUR;
 
-      const mockResponse: ServiceAppointment = {
-        id: 'appointment_123',
-        businessServiceId: 'service_456',
-        customerId: 'cust_456',
+      const mockResponse = buildAppointment({
         startTime: newStartTime,
-        endTime: newEndTime,
-        duration: 45,
-        totalPrice: 120.00,
-        depositPaid: 0,
-        status: AppointmentStatus.CONFIRMED,
-        createdAt: Date.now(),
-        updatedAt: Date.now(),
-      };
+        endTime: newStartTime + HOUR,
+      });
 
       nock(BASE_URL)
-        .post('/service-appointments/appointment_123/reschedule', {
-          startTime: newStartTime,
-          endTime: newEndTime,
-          businessServiceId: 'service_456',
-        })
+        .post('/service-appointments/appointment_123/reschedule', { startTime: newStartTime })
         .matchHeader('X-Wiil-Api-Key', API_KEY)
         .reply(200, {
           success: true,
@@ -647,12 +640,9 @@ describe('ServiceAppointmentsResource', () => {
 
       const result = await client.serviceAppointments.reschedule('appointment_123', {
         startTime: newStartTime,
-        endTime: newEndTime,
-        businessServiceId: 'service_456',
       });
 
-      expect(result.businessServiceId).toBe('service_456');
-      expect(result.duration).toBe(45);
+      expect(result.startTime).toBe(newStartTime);
     });
   });
 
@@ -688,44 +678,10 @@ describe('ServiceAppointmentsResource', () => {
 
   describe('list', () => {
     it('should list service appointments with pagination', async () => {
-      const mockAppointments: ServiceAppointment[] = [
-        {
-          id: 'appointment_1',
-          businessServiceId: 'service_1',
-          customerId: 'cust_1',
-          startTime: Date.now(),
-          duration: 60,
-          totalPrice: 79.99,
-          depositPaid: 0,
-          status: AppointmentStatus.CONFIRMED,
-          createdAt: Date.now(),
-          updatedAt: Date.now(),
-        },
-        {
-          id: 'appointment_2',
-          businessServiceId: 'service_2',
-          customerId: 'cust_2',
-          startTime: Date.now() + 24 * 60 * 60 * 1000,
-          duration: 45,
-          totalPrice: 120.00,
-          depositPaid: 40.00,
-          status: AppointmentStatus.PENDING,
-          createdAt: Date.now(),
-          updatedAt: Date.now(),
-        },
-      ];
-
-      const mockResponse: PaginatedResultType<ServiceAppointment> = {
-        data: mockAppointments,
-        meta: {
-          page: 1,
-          pageSize: 20,
-          totalCount: 2,
-          totalPages: 1,
-          hasNextPage: false,
-          hasPreviousPage: false,
-        },
-      };
+      const mockResponse = buildPage([
+        buildAppointment({ id: 'appointment_1', status: AppointmentStatus.CONFIRMED }),
+        buildAppointment({ id: 'appointment_2', startTime: START_TIME + 24 * HOUR }),
+      ]);
 
       nock(BASE_URL)
         .get('/service-appointments')
@@ -745,17 +701,14 @@ describe('ServiceAppointmentsResource', () => {
     });
 
     it('should list appointments with custom pagination parameters', async () => {
-      const mockResponse: PaginatedResultType<ServiceAppointment> = {
-        data: [],
-        meta: {
-          page: 3,
-          pageSize: 25,
-          totalCount: 100,
-          totalPages: 4,
-          hasNextPage: true,
-          hasPreviousPage: true,
-        },
-      };
+      const mockResponse = buildPage([], {
+        page: 3,
+        pageSize: 25,
+        totalCount: 100,
+        totalPages: 4,
+        hasNextPage: true,
+        hasPreviousPage: true,
+      });
 
       nock(BASE_URL)
         .get('/service-appointments')
